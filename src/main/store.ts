@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import type { Settings } from '../shared/settings'
 import type { Session } from './jellyfin'
 
 export interface Cipher {
@@ -20,6 +21,7 @@ interface Saved {
   installId: string
   window?: WindowPlace
   mpvPath?: string
+  settings?: Partial<Settings>
   session?: Omit<Session, 'token'> & { encryptedToken: string }
 }
 
@@ -55,6 +57,15 @@ export class Store {
 
   async setMpvPath(mpvPath: string) {
     this.data = { ...this.data, mpvPath }
+    await this.write()
+  }
+
+  get settings() {
+    return this.data.settings
+  }
+
+  async setSettings(settings: Settings) {
+    this.data = { ...this.data, settings }
     await this.write()
   }
 

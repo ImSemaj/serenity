@@ -16,6 +16,9 @@ interface Current {
   queue: Promise<unknown>
 }
 
+/** Files name the same language in different ways. */
+const CODES: Record<string, string[]> = { eng: ['eng', 'en'], fre: ['fre', 'fra', 'fr'], jpn: ['jpn', 'ja'], kor: ['kor', 'ko'] }
+
 export const PROGRESS_EVERY_MS = 10_000
 
 /** Keeps mpv and Jellyfin in step while a title plays. */
@@ -46,8 +49,8 @@ export class Playback {
       await this.mpv.set('http-header-fields', [`Authorization: ${jellyfin.authorization}`])
       await this.mpv.set('start', startMs > 0 ? (startMs / 1000).toFixed(3) : 'none')
       await this.mpv.set('force-media-title', titleText(title))
-      await this.mpv.set('alang', languages.audio ? [languages.audio] : [])
-      await this.mpv.set('slang', languages.subtitles && languages.subtitles !== 'off' ? [languages.subtitles] : [])
+      await this.mpv.set('alang', CODES[languages.audio] ?? [])
+      await this.mpv.set('slang', CODES[languages.subtitles] ?? [])
       await this.mpv.set('aid', 'auto')
       await this.mpv.set('sid', languages.subtitles === 'off' ? 'no' : 'auto')
       await this.mpv.set('pause', false)

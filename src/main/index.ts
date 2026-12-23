@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session as electronSession } from 'electron'
-import { languagesFor } from '../shared/defaults'
+import { type Settings, settingsFrom } from '../shared/settings'
 import type { Account, PlaybackUpdate, Result, Title } from '../shared/types'
 import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
@@ -24,12 +24,12 @@ let mpvPath = ''
 
 const mpv = new Mpv(() => ({
   path: mpvPath,
-  useConfig: true,
+  useConfig: settingsFrom(store.settings).useMpvConfig,
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
 const playback = new Playback(mpv, (update: PlaybackUpdate) => {
-  if (update.type === 'playing') discord.update(update.now)
+  if (update.type === 'playing' && settingsFrom(store.settings).discord) discord.update(update.now)
   else if (update.type === 'ended') discord.update(undefined)
   if (window && !window.isDestroyed()) window.webContents.send('playback', update)
 })
@@ -77,7 +77,18 @@ handle('sign-out', async () => {
   return null
 })
 
-handle('home', () => signedIn().home())
+handle('settings', async () => settingsFrom(store.settings, await jellyfin?.libraries().catch(() => undefined)))
+handle('save-settings', async (settings: Settings) => {
+  await store.setSettings(settingsFrom(settings))
+  if (!settings.discord) discord.close() // Clears the status right away.
+  return null
+})
+handle('about', async () => ({ version: app.getVersion(), mpvPath: await locateMpv() }))
+
+handle('home', async () => {
+  const client = signedIn()
+  return client.home(settingsFrom(store.settings, await client.libraries())) // Fails clearly when the server is off.
+})
 handle('libraries', () => signedIn().libraries())
 handle('browse', (libraryId: string | undefined, start: number) => signedIn().browse(libraryId, start))
 handle('search', (term: string) => signedIn().search(term))
@@ -104,12 +115,18 @@ async function readShade(image: string) {
   return picture.isEmpty() ? null : shadeOf(picture.toBitmap())
 }
 
+/** Where mpv is, looking again if it has moved. */
+async function locateMpv(): Promise<string> {
+  if (!mpvPath || !existsSync(mpvPath)) mpvPath = (await findMpv()) ?? ''
+  return mpvPath
+}
+
 handle('play', async (title: Title, fromStart: boolean) => {
   const client = signedIn()
-  if (!mpvPath || !existsSync(mpvPath)) mpvPath = (await findMpv()) ?? ''
-  if (!mpvPath) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
+  if (!(await locateMpv())) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
   const library = await client.libraryOf(title).catch(() => undefined)
-  await playback.play(client, title, languagesFor(library), fromStart ? 0 : title.resumeMs)
+  const languages = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
+  await playback.play(client, title, languages, fromStart ? 0 : title.resumeMs)
   return null
 })
 
@@ -127,8 +144,7 @@ handle('choose-mpv', async () => {
   })
   const path = filePaths[0]
   if (!path) return null
-  await mpv.quit()
-  mpvPath = path
+  mpvPath = path // The next title starts it.
   await store.setMpvPath(path)
   return path
 })
@@ -157,6 +173,11 @@ function createWindow() {
     if (window) void store.setWindow({ ...window.getNormalBounds(), maximized: window.isMaximized() })
   })
   window.once('ready-to-show', () => window?.show())
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F11' || !window) return
+    event.preventDefault()
+    window.setFullScreen(!window.isFullScreen())
+  })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 

@@ -34,6 +34,8 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   private process?: ChildProcess
   private socket?: Socket
   private starting?: Promise<void>
+  /** The options mpv was started with. */
+  private startedWith = ''
   private nextId = 1
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 
@@ -41,10 +43,14 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
     super()
   }
 
-  /** Starts mpv unless it is already running. */
+  /** Starts mpv, or starts it again if its options have changed. Call it between titles. */
   ensure(): Promise<void> {
-    if (this.socket && !this.socket.destroyed) return Promise.resolve()
-    this.starting ??= this.start().finally(() => (this.starting = undefined))
+    const wanted = JSON.stringify(this.options())
+    if (this.socket && !this.socket.destroyed && this.startedWith === wanted) return Promise.resolve()
+    this.starting ??= this.quit()
+      .then(() => this.start())
+      .then(() => void (this.startedWith = wanted))
+      .finally(() => (this.starting = undefined))
     return this.starting
   }
 

@@ -20,6 +20,7 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
   let mpv: Mpv
   let playback: Playback
   let updates: PlaybackUpdate[]
+  let useConfig: boolean
 
   const until = (check: () => unknown, timeout = 15_000) => vi.waitFor(() => { if (!check()) throw new Error('still waiting') }, { timeout, interval: 25 })
   const kinds = () => server.reports.map((report) => report.kind)
@@ -34,7 +35,8 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     server = await fakeJellyfin()
     jellyfin = await Jellyfin.signIn(server.url, 'james', 'right', 'install', '0.1.0', fetch)
     updates = []
-    mpv = new Mpv(() => ({ path: path!, useConfig: false, extraArgs: ['--vo=null', '--ao=null'] }))
+    useConfig = false
+    mpv = new Mpv(() => ({ path: path!, useConfig, extraArgs: ['--vo=null', '--ao=null'] }))
     playback = new Playback(mpv, (update) => updates.push(update), 1000)
   })
   afterEach(async () => {
@@ -50,6 +52,18 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     const tracks = (await mpv.command('get_property', 'track-list')) as { type: string; lang: string; selected: boolean; codec: string }[]
     expect(tracks.find((track) => track.type === 'audio' && track.selected)?.lang).toBe('jpn')
     expect(tracks.find((track) => track.type === 'sub' && track.selected)).toMatchObject({ lang: 'eng', codec: 'ass' })
+  })
+
+  it('starts mpv again for the next title when its options change', async () => {
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(() => position() >= 1)
+    expect(await mpv.command('get_property', 'config')).toBe(false)
+    useConfig = true
+    await playback.play(jellyfin, episode, anime, 12_000)
+    await until(() => position() >= 13)
+    expect(await mpv.command('get_property', 'config')).toBe(true)
+    expect(kinds().filter((kind) => kind !== 'progress')).toEqual(['start', 'stop', 'start'])
+    expect(updates.filter((update) => update.type === 'ended')).toEqual([{ type: 'ended', problem: undefined }])
   })
 
   it('turns subtitles off when asked', async () => {

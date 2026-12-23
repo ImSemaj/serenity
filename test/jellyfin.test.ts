@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks, upNext } from '../src/main/jellyfin'
+import { type Settings, settingsFrom } from '../src/shared/settings'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 
 let server: Awaited<ReturnType<typeof fakeJellyfin>>
@@ -38,14 +39,26 @@ describe('sign-in', () => {
 })
 
 describe('home', () => {
+  const open = async (change: Partial<Settings> = {}) => {
+    const client = await signIn(server.url)
+    return client.home({ ...settingsFrom({}, await client.libraries()), ...change })
+  }
   it('fills every part, newest first', async () => {
-    const home = await (await signIn(server.url)).home()
+    const home = await open()
     // The show was added first, but its newest episode came last.
     expect(home.recent.map((title) => title.name)).toEqual(['Lantern Tide', 'Harrow Pass'])
     expect(home.featured.map((title) => title.name)).toEqual(['Lantern Tide', 'Harrow Pass'])
-    expect(home.rows.map((row) => row.name)).toEqual(['Movies', 'Anime'])
+    expect(home.shelves.map((shelf) => shelf.name)).toEqual(['Movies', 'Anime'])
     expect(home.watching.map((title) => title.id)).toEqual(['episode']) // Not episode 8 as well: one card per show.
     expect(home.featured[0]?.images).toMatchObject({ logo: 'serenity-art://image/lantern/Logo/l2' })
+  })
+  it('leaves a library out of suggestions but keeps its row', async () => {
+    const { libraries } = settingsFrom({}, await (await signIn(server.url)).libraries())
+    for (const source of ['recent', 'unwatched', 'random'] as const) {
+      const home = await open({ source, libraries: libraries.map((library) => ({ ...library, used: library.name !== 'Anime' })) })
+      for (const titles of [home.featured, home.recent, home.picks]) expect(titles.map((title) => title.name)).toEqual(['Harrow Pass'])
+      expect(home.shelves.map((shelf) => shelf.titles.length)).toEqual([1, 1])
+    }
   })
   it('mixes unstarted next episodes in by when the show was last watched', async () => {
     const at = (day: number) => ({ LastPlayedDate: `2026-12-${day}T20:00:00Z` })
@@ -69,7 +82,7 @@ describe('home', () => {
   })
   it('still opens when one part fails', async () => {
     server.state.brokenPaths = ['/Shows/NextUp', '/UserItems']
-    const home = await (await signIn(server.url)).home()
+    const home = await open()
     server.state.brokenPaths = []
     expect(home.watching).toEqual([])
     expect(home.recent).toHaveLength(2)
@@ -88,7 +101,7 @@ describe('details', () => {
   it('finds a title’s library, for its languages', async () => {
     const client = await signIn(server.url)
     const [episode] = await client.continueWatching()
-    expect(await client.libraryOf(episode!)).toBe('Anime')
+    expect(await client.libraryOf(episode!)).toEqual({ id: 'lib-anime', name: 'Anime' })
   })
   it('works out what to play next', async () => {
     const [episode] = await (await signIn(server.url)).continueWatching()

@@ -90,7 +90,10 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     const episodesOf = /^\/Shows\/([^/]+)\/Episodes$/.exec(path)?.[1]
     if (episodesOf) return json({ Items: items.filter((item) => item.Type === 'Episode' && item.SeriesId === episodesOf) })
     const ancestorsOf = /^\/Items\/([^/]+)\/Ancestors$/.exec(path)?.[1]
-    if (ancestorsOf) return json([{ Type: 'Folder', Name: 'media' }, { Type: 'CollectionFolder', Name: views.find((view) => view.Id === items.find((item) => item.Id === ancestorsOf)?.library)?.Name }, { Type: 'AggregateFolder', Name: 'root' }])
+    if (ancestorsOf) {
+      const library = views.find((view) => view.Id === items.find((item) => item.Id === ancestorsOf)?.library)
+      return json([{ Id: 'folder', Type: 'Folder', Name: 'media' }, ...(library ? [{ Id: library.Id, Type: 'CollectionFolder', Name: library.Name }] : []), { Id: 'root', Type: 'AggregateFolder', Name: 'root' }])
+    }
     const markPlayed = /^\/UserPlayedItems\/([^/]+)$/.exec(path)?.[1]
     if (markPlayed) {
       const item = items.find((item) => item.Id === markPlayed)

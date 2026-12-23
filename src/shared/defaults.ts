@@ -1,6 +1,6 @@
 import type { Languages } from './types'
 
-/** Used until the settings page exists. Libraries are matched by name, whatever the case. */
+/** Where settings start. Libraries are matched by name, whatever the case. */
 export const DEFAULTS = {
   /** Library rows on the home screen, in order. Every other library starts hidden. */
   rows: ['Movies', 'TV Shows', 'Anime', 'Anime Movies'],

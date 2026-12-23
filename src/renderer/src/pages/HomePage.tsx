@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
-import { DEFAULTS } from '../../../shared/defaults'
+import type { Settings, TopRow } from '../../../shared/settings'
 import type { Home, Title } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, Logo, minutes, place, Poster, Row, useShade, WideCard } from '../parts'
 
+export const ROW_NAMES: Record<TopRow, string> = { watching: 'Continue watching', recent: 'Recently added', pick: 'Can’t decide?' }
+export const topTitles = (home: Home, row: TopRow) => ({ watching: home.watching, recent: home.recent, pick: home.picks })[row]
+/** The library rows to show, in the order chosen in settings. */
+export const shownShelves = (home: Home, settings: Settings) =>
+  settings.libraries.filter((library) => library.shown).flatMap(({ id }) => home.shelves.filter((shelf) => shelf.id === id && shelf.titles.length > 0))
+
 export function HomePage({ home, problem, onRetry }: { home?: Home; problem: string; onRetry: () => void }) {
-  const { openLibrary } = useApp()
+  const { openLibrary, settings } = useApp()
   if (!home) {
     return problem ? (
       <main className="message">
@@ -17,21 +23,24 @@ export function HomePage({ home, problem, onRetry }: { home?: Home; problem: str
       <main className="loading" aria-busy="true" aria-label="Loading your library" />
     )
   }
-  const empty = !home.recent.length && !home.watching.length
+  const empty = !home.watching.length && home.shelves.every((shelf) => !shelf.titles.length)
   return (
     <main className="home">
       <MediaBar titles={home.featured} watching={home.watching} />
       {empty && <div className="message"><h1>Nothing here yet</h1><p>Add something to a movie or TV library in Jellyfin, then reopen Serenity.</p></div>}
-      {home.watching.length > 0 && <Row heading="Continue watching" arrows="always">{home.watching.map((title) => <WideCard key={title.id} title={title} />)}</Row>}
-      {home.recent.length > 0 && (
-        <Row heading="Recently added" action={<button className="plain" onClick={() => openLibrary()}>See everything</button>}>
-          {home.recent.map((title) => <Poster key={title.id} title={title} />)}
-        </Row>
-      )}
-      {home.picks.length > 0 && <Pick titles={home.picks} />}
-      {home.rows.map((row) => (
-        <Row key={row.id} heading={row.name} className="library" action={<button className="plain" aria-label={`See all of ${row.name}`} onClick={() => openLibrary(row.id)}>See all</button>}>
-          {row.titles.map((title) => <Poster key={title.id} title={title} />)}
+      {settings.topRows.map(({ id, shown }) => {
+        if (!shown || !topTitles(home, id).length) return null
+        if (id === 'watching') return <Row key={id} heading={ROW_NAMES[id]} arrows="always">{home.watching.map((title) => <WideCard key={title.id} title={title} />)}</Row>
+        if (id === 'pick') return <Pick key={id} titles={home.picks} />
+        return (
+          <Row key={id} heading={ROW_NAMES[id]} action={<button className="plain" onClick={() => openLibrary()}>See everything</button>}>
+            {home.recent.map((title) => <Poster key={title.id} title={title} />)}
+          </Row>
+        )
+      })}
+      {shownShelves(home, settings).map((shelf) => (
+        <Row key={shelf.id} heading={shelf.name} className="library" action={<button className="plain" aria-label={`See all of ${shelf.name}`} onClick={() => openLibrary(shelf.id)}>See all</button>}>
+          {shelf.titles.map((title) => <Poster key={title.id} title={title} />)}
         </Row>
       ))}
     </main>
@@ -39,7 +48,7 @@ export function HomePage({ home, problem, onRetry }: { home?: Home; problem: str
 }
 
 function MediaBar({ titles, watching }: { titles: Title[]; watching: Title[] }) {
-  const { open, play, playing } = useApp()
+  const { open, play, playing, settings: { rotateSeconds } } = useApp()
   const [index, setIndex] = useState(0)
   const [held, setHeld] = useState(false)
   const at = titles.length ? index % titles.length : 0
@@ -47,13 +56,13 @@ function MediaBar({ titles, watching }: { titles: Title[]; watching: Title[] }) 
   useShade(title?.images.backdrop)
 
   useEffect(() => {
-    if (held || playing || titles.length < 2) return
+    if (held || playing || titles.length < 2 || !rotateSeconds) return
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
     const timer = setTimeout(() => {
       if (!calm.matches && !document.hidden) setIndex(at + 1)
-    }, DEFAULTS.rotateSeconds * 1000)
+    }, rotateSeconds * 1000)
     return () => clearTimeout(timer)
-  }, [at, held, playing, titles.length])
+  }, [at, held, playing, titles.length, rotateSeconds])
 
   if (!title) return <div className="no-media-bar" />
   const started = watching.find((each) => (each.showId ?? each.id) === title.id)

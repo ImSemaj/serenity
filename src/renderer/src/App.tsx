@@ -1,13 +1,15 @@
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SCALES, type Settings } from '../../shared/settings'
 import type { Account, Home, NowPlaying, Title } from '../../shared/types'
 import { AppContext, type Actions, type Notice } from './context'
 import { DetailsPage } from './pages/DetailsPage'
 import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { SignIn } from './pages/SignIn'
 import { clock, Icon } from './parts'
 
-type Screen = { at: 'home' } | { at: 'library'; library?: string } | { at: 'search'; term: string } | { at: 'details'; id: string; title: Title }
+type Screen = { at: 'home' } | { at: 'settings' } | { at: 'library'; library?: string } | { at: 'search'; term: string } | { at: 'details'; id: string; title: Title }
 
 export function App() {
   const [account, setAccount] = useState<Account | null>()
@@ -24,6 +26,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
   const [trail, setTrail] = useState<Screen[]>([{ at: 'home' }])
   const [home, setHome] = useState<Home>()
   const [homeProblem, setHomeProblem] = useState('')
+  const [settings, setSettings] = useState<Settings>()
   const [now, setNow] = useState<NowPlaying>()
   const [notice, setNotice] = useState<Notice>()
   const [scrolled, setScrolled] = useState(false)
@@ -49,6 +52,10 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     })
   }, [])
 
+  const openSettings = useCallback(() => {
+    if (screen.at !== 'settings') go({ at: 'settings' })
+  }, [go, screen.at])
+
   const fail = useCallback(
     (result: { message: string; code?: string }) => {
       if (result.code === 'signed-out') onSignedOut()
@@ -57,8 +64,14 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     [onSignedOut],
   )
 
+  const requests = useRef(0)
+  /** Goes up with every change, so a slow answer never undoes a newer one. */
+  const edits = useRef(0)
   const loadHome = useCallback(async () => {
+    const [request, edit] = [++requests.current, edits.current]
+    void window.serenity.settings().then((result) => result.ok && edit === edits.current && setSettings(result.value))
     const result = await window.serenity.home()
+    if (request !== requests.current) return
     if (result.ok) {
       setHome(result.value)
       setHomeProblem('')
@@ -67,6 +80,22 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
   }, [onSignedOut])
 
   useEffect(() => void loadHome(), [loadHome, version])
+
+  async function changeSettings(change: Partial<Settings>) {
+    if (!settings) return
+    const next = { ...settings, ...change }
+    edits.current++
+    setSettings(next)
+    const result = await window.serenity.saveSettings(next)
+    if (!result.ok) return fail(result)
+    // Order and visibility show right away. A different choice of titles has to come from the server.
+    const used = (each: Settings) => each.libraries.filter((library) => library.used).map(({ id }) => id).sort().join()
+    if (next.source !== settings.source || used(next) !== used(settings)) void loadHome()
+  }
+
+  useEffect(() => {
+    if (settings) document.documentElement.style.setProperty('--size', String(SCALES[settings.size]))
+  }, [settings])
 
   useEffect(
     () =>
@@ -87,6 +116,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
         event.preventDefault()
         document.getElementById('search')?.focus()
       }
+      if (event.ctrlKey && event.key === ',') openSettings()
     }
     const onMouse = (event: MouseEvent) => event.button === 3 && back() // The mouse's own back button.
     const onScroll = () => setScrolled(scrollY > 40)
@@ -98,7 +128,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
       removeEventListener('mouseup', onMouse)
       removeEventListener('scroll', onScroll)
     }
-  }, [back])
+  }, [back, openSettings])
 
   const actions = useMemo<Actions>(
     () => ({
@@ -140,14 +170,15 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     else fail(result)
   }
 
+  if (!settings) return <div className="grab-top" />
   return (
-    <AppContext value={{ ...actions, version, playing: now !== undefined }}>
+    <AppContext value={{ ...actions, version, playing: now !== undefined, settings }}>
       <header className={scrolled ? 'top scrolled' : 'top'}>
         <button className={screen.at === 'home' ? 'tab on' : 'tab'} aria-current={screen.at === 'home' ? 'page' : undefined} onClick={() => go({ at: 'home' })}>Home</button>
         <button className={screen.at === 'library' ? 'tab on' : 'tab'} aria-current={screen.at === 'library' ? 'page' : undefined} onClick={() => go({ at: 'library' })}>Libraries</button>
         <div className="grab" />
         <input id="search" type="search" aria-label="Search your library" placeholder="Search" spellCheck={false} value={screen.at === 'search' ? screen.term : ''} onChange={(event) => search(event.target.value)} />
-        <button className="tab" title={`${account.userName} on ${account.serverName}`} onClick={() => void signOut()}>Sign out</button>
+        <button className={screen.at === 'settings' ? 'round on' : 'round'} aria-label="Settings" title="Settings" aria-current={screen.at === 'settings' ? 'page' : undefined} onClick={openSettings}><Icon name="gear" size={24} /></button>
       </header>
 
       {/* Earlier pages stay as they were, so Back returns to the same spot. */}
@@ -155,6 +186,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
         <Activity key={`${depth} ${page.at} ${page.at === 'details' ? page.id : ''}`} mode={page === screen ? 'visible' : 'hidden'}>
           {page.at === 'home' && <HomePage home={home} problem={homeProblem} onRetry={() => void loadHome()} />}
           {page.at === 'library' && <LibraryPage library={page.library} onChoose={(library) => setTrail([...trail.slice(0, -1), { at: 'library', library }])} />}
+          {page.at === 'settings' && <SettingsPage account={account} home={home} onChange={(change) => void changeSettings(change)} onSignOut={() => void signOut()} />}
           {page.at === 'search' && <LibraryPage term={page.term} />}
           {page.at === 'details' && <DetailsPage id={page.id} preview={page.title} onBack={back} />}
         </Activity>

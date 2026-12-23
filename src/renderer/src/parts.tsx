@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SCALES } from '../../shared/settings'
 import type { Title } from '../../shared/types'
 import { useApp } from './context'
 
@@ -6,10 +7,18 @@ const PATHS = {
   play: <path d="M5 3.5v17L19 12z" fill="currentColor" />,
   pause: <path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor" />,
   left: <path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
+  up: <path d="m4 15 8-8 8 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
+  down: <path d="m4 9 8 8 8-8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
+  gear: (
+    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3.1" />
+      <path d="M10.2 2.8h3.6l.6 2.7 1.7 1 2.6-.9 1.8 3.1-2 1.9v2l2 1.9-1.8 3.1-2.6-.9-1.7 1-.6 2.7h-3.6l-.6-2.7-1.7-1-2.6.9-1.8-3.1 2-1.9v-2l-2-1.9 1.8-3.1 2.6.9 1.7-1z" />
+    </g>
+  ),
   right: <path d="m9 4 8 8-8 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
 }
 
-export const Icon = ({ name }: { name: keyof typeof PATHS }) => <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>
+export const Icon = ({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>
 
 /** A picture at the size it's shown. Fades in, and leaves the background alone if it can't load. */
 export function Art({ src, width, className = '', alt = '', eager = false }: { src?: string; width: number; className?: string; alt?: string; eager?: boolean }) {
@@ -45,27 +54,28 @@ export function Logo({ title }: { title: Title }) {
 }
 
 export function Poster({ title }: { title: Title }) {
-  const { open } = useApp()
+  const { open, settings } = useApp()
   const name = title.kind === 'Episode' ? title.show : title.name
   return (
     <button className="card poster" onClick={() => open(title)} aria-label={name} title={name}>
       <span className="fallback">{name}</span>
-      <Art src={title.images.poster} width={380} />
+      <Art src={title.images.poster} width={380 * SCALES[settings.size]} />
     </button>
   )
 }
 
+/** An episode's own picture comes first, because that's where custom title cards are. */
+export const widePicture = ({ kind, images }: Title) => (kind === 'Episode' ? (images.still ?? images.backdrop) : (images.backdrop ?? images.still))
+
 export function WideCard({ title }: { title: Title }) {
-  const { play } = useApp()
+  const { play, settings } = useApp()
   const name = title.kind === 'Episode' ? title.show : title.name
   const left = Math.max(0, title.runtimeMs - title.resumeMs)
-  // An episode's own picture comes first, because that's where custom title cards are.
-  const picture = title.kind === 'Episode' ? (title.images.still ?? title.images.backdrop) : (title.images.backdrop ?? title.images.still)
   return (
     <button className="card wide" onClick={() => play(title)} aria-label={`${title.resumeMs ? 'Resume' : 'Play'} ${name}, ${title.kind === 'Episode' ? place(title) : ''}`}>
       <span className="frame">
         <span className="fallback">{name}</span>
-        <Art src={picture} width={600} />
+        <Art src={widePicture(title)} width={600 * SCALES[settings.size]} />
         {title.resumeMs > 0 && title.runtimeMs > 0 && <span className="bar"><span style={{ width: `${(100 * title.resumeMs) / title.runtimeMs}%` }} /></span>}
       </span>
       <span className="caption">
@@ -135,14 +145,16 @@ export function Row({ heading, label = String(heading), action, children, classN
 
 /** Tints the whole window with a deep shade of this picture. */
 export function useShade(image?: string) {
+  const { matchColors } = useApp().settings
   useEffect(() => {
+    if (!matchColors) return document.documentElement.style.setProperty('--ground', '#14181d')
     if (!image) return
     let current = true
     void window.serenity.shade(image).then((result) => {
       if (current && result.ok && result.value) document.documentElement.style.setProperty('--ground', result.value)
     })
     return () => void (current = false)
-  }, [image])
+  }, [image, matchColors])
 }
 
 export const place = (title: Title) => (title.season !== undefined && title.episode !== undefined ? `S${title.season} E${title.episode}` : 'Special')

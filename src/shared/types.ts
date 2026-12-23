@@ -1,3 +1,5 @@
+import type { Settings } from './settings'
+
 export interface Account {
   server: string
   serverName: string
@@ -44,7 +46,8 @@ export interface Home {
   watching: Title[]
   recent: Title[]
   picks: Title[]
-  rows: (LibraryInfo & { titles: Title[] })[]
+  /** The newest titles of every library, shown or not. */
+  shelves: (LibraryInfo & { titles: Title[] })[]
 }
 
 export interface Details {
@@ -86,6 +89,10 @@ export interface SerenityApi {
   account(): Promise<Result<Account | null>>
   signIn(server: string, user: string, password: string): Promise<Result<Account>>
   signOut(): Promise<Result<null>>
+  settings(): Promise<Result<Settings>>
+  saveSettings(settings: Settings): Promise<Result<null>>
+  /** Where mpv is, or an empty string when it isn't found. */
+  about(): Promise<Result<{ version: string; mpvPath: string }>>
   home(): Promise<Result<Home>>
   libraries(): Promise<Result<LibraryInfo[]>>
   /** One page of a library, or of everything when no library is given. */

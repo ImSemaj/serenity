@@ -1,4 +1,5 @@
 import { createContext, use } from 'react'
+import type { Settings } from '../../shared/settings'
 import type { Title } from '../../shared/types'
 
 export interface Notice {
@@ -16,7 +17,7 @@ export interface Actions {
   fail(result: { message: string; code?: string }): void
 }
 
-export const AppContext = createContext<(Actions & { version: number; playing: boolean }) | null>(null)
+export const AppContext = createContext<(Actions & { version: number; playing: boolean; settings: Settings }) | null>(null)
 
 export function useApp() {
   const app = use(AppContext)

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { DEFAULTS, plain } from '../shared/defaults'
+import type { Settings } from '../shared/settings'
 import type { Details, ErrorCode, Home, LibraryInfo, Page, Title } from '../shared/types'
 import { imagesFor, type ItemImages } from './art'
 
@@ -109,25 +109,30 @@ export class Jellyfin {
   }
 
   /** Everything the home screen shows, asked for in one go. */
-  async home(): Promise<Home> {
-    const libraries = await this.libraries() // Fails first, and clearly, when the server is off.
-    const [watching, picks, unwatched, ...shelves] = await Promise.all([
+  async home({ libraries, source }: Pick<Settings, 'libraries' | 'source'>): Promise<Home> {
+    const used = libraries.filter((library) => library.used)
+    /** Titles from the libraries in use. One request covers them all, unless some are left out. */
+    const pool = async (query: Record<string, string>) => {
+      const places = used.length === libraries.length ? [{}] : used.map(({ id }) => ({ parentId: id }))
+      return (await Promise.all(places.map((place) => this.optional(this.titles('/Items', { ...TITLES, ...place, ...query }))))).flat()
+    }
+    const [watching, picks, featured, ...shelves] = await Promise.all([
       this.optional(this.continueWatching()),
-      this.optional(this.titles('/Items', { ...TITLES, sortBy: 'Random', isPlayed: 'false', limit: '12' })),
-      this.optional(this.titles('/Items', { ...TITLES, sortBy: 'DateCreated', sortOrder: 'Descending', isPlayed: 'false', limit: '20' })),
-      ...libraries.map(async (library) => ({ ...library, titles: await this.optional(this.newest(library.id)) })),
+      pool({ sortBy: 'Random', isPlayed: 'false', limit: '12' }).then(shuffle),
+      source === 'random' ? pool({ sortBy: 'Random', limit: '20' }).then(shuffle)
+      : source === 'unwatched' ? pool({ sortBy: 'DateCreated', sortOrder: 'Descending', isPlayed: 'false', limit: '20' }).then(newestFirst)
+      : [],
+      ...libraries.map(async ({ id, name }) => ({ id, name, titles: await this.optional(this.newest(id)) })),
     ])
-    const recent = shelves.flatMap((shelf) => shelf.titles).sort((a, b) => b.added - a.added).slice(0, 20)
+    const recent = newestFirst(shelves.filter(({ id }) => used.some((library) => library.id === id)).flatMap((shelf) => shelf.titles)).slice(0, 20)
     const hasBackdrop = (title: Title) => title.images.backdrop
-    const featured = recent.filter(hasBackdrop)
+    const chosen = featured.filter(hasBackdrop)
     return {
-      featured: (featured.length ? featured : unwatched.filter(hasBackdrop)).slice(0, 5),
+      featured: (chosen.length ? chosen : recent.filter(hasBackdrop)).slice(0, 5),
       watching,
       recent,
-      picks: picks.filter(hasBackdrop),
-      rows: DEFAULTS.rows
-        .map((name) => shelves.find((shelf) => plain(shelf.name) === plain(name)))
-        .filter((shelf) => shelf !== undefined && shelf.titles.length > 0) as Home['rows'],
+      picks: picks.filter(hasBackdrop).slice(0, 12),
+      shelves,
     }
   }
 
@@ -180,10 +185,11 @@ export class Jellyfin {
   }
 
   /** The library a title belongs to, for its audio and subtitle languages. */
-  async libraryOf(title: Title): Promise<string | undefined> {
+  async libraryOf(title: Title): Promise<LibraryInfo | undefined> {
     const id = encodeURIComponent(title.showId ?? title.id)
-    const parents = await this.json<{ Name?: string; Type?: string }[]>(`/Items/${id}/Ancestors?userId=${this.session.userId}`)
-    return parents.find((parent) => parent.Type === 'CollectionFolder')?.Name
+    const parents = await this.json<{ Id: string; Name: string; Type?: string }[]>(`/Items/${id}/Ancestors?userId=${this.session.userId}`)
+    const library = parents.find((parent) => parent.Type === 'CollectionFolder')
+    return library && { id: library.Id, name: library.Name }
   }
 
   /** A picture, by its Jellyfin path. */
@@ -283,6 +289,9 @@ export class Jellyfin {
     return response
   }
 }
+
+const newestFirst = (titles: Title[]) => titles.sort((a, b) => b.added - a.added)
+const shuffle = (titles: Title[]) => titles.map((title) => ({ title, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ title }) => title)
 
 /** Jellyfin 12 only looks inside folders when the item types are named. */
 const TITLES = { recursive: 'true', includeItemTypes: 'Movie,Series' }
