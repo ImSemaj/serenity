@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks } from '../src/main/jellyfin'
+import { authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks, upNext } from '../src/main/jellyfin'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 
 let server: Awaited<ReturnType<typeof fakeJellyfin>>
@@ -37,10 +37,54 @@ describe('sign-in', () => {
   })
 })
 
+describe('home', () => {
+  it('fills every part, newest first', async () => {
+    const home = await (await signIn(server.url)).home()
+    // The show was added first, but its newest episode came last.
+    expect(home.recent.map((title) => title.name)).toEqual(['Lantern Tide', 'Harrow Pass'])
+    expect(home.featured.map((title) => title.name)).toEqual(['Lantern Tide', 'Harrow Pass'])
+    expect(home.rows.map((row) => row.name)).toEqual(['Movies', 'Anime'])
+    expect(home.watching.map((title) => title.id)).toEqual(['episode']) // Not episode 8 as well: one card per show.
+    expect(home.featured[0]?.images).toMatchObject({ logo: 'serenity-art://image/lantern/Logo/l2' })
+  })
+  it('still opens when one part fails', async () => {
+    server.state.brokenPaths = ['/Shows/NextUp', '/UserItems']
+    const home = await (await signIn(server.url)).home()
+    server.state.brokenPaths = []
+    expect(home.watching).toEqual([])
+    expect(home.recent).toHaveLength(2)
+  })
+  it('leaves out libraries that aren’t movies or shows', async () => {
+    expect((await (await signIn(server.url)).libraries()).map((library) => library.name)).toEqual(['Movies', 'Anime'])
+  })
+})
+
+describe('details', () => {
+  it('opens a show on the episode in progress', async () => {
+    const details = await (await signIn(server.url)).details('lantern')
+    expect(details.episodes).toHaveLength(2)
+    expect(details.next?.id).toBe('episode')
+  })
+  it('finds a title’s library, for its languages', async () => {
+    const client = await signIn(server.url)
+    const [episode] = await client.continueWatching()
+    expect(await client.libraryOf(episode!)).toBe('Anime')
+  })
+  it('works out what to play next', async () => {
+    const [episode] = await (await signIn(server.url)).continueWatching()
+    const make = (season: number, number: number, watched = false, resumeMs = 0) => ({ ...episode!, id: `${season}-${number}`, season, episode: number, watched, resumeMs })
+    expect(upNext([make(0, 1), make(1, 1), make(1, 2)])?.id).toBe('1-1') // Specials don't come first.
+    expect(upNext([make(1, 1, true), make(1, 2, true), make(2, 1)])?.id).toBe('2-1')
+    expect(upNext([make(1, 1, true), make(1, 2, false, 5000), make(1, 3)])?.id).toBe('1-2')
+    expect(upNext([make(1, 1, true), make(1, 2, true)])?.id).toBe('1-1')
+    expect(upNext([])).toBeUndefined()
+  })
+})
+
 describe('requests', () => {
   it('names item types, which Jellyfin 12 needs to search inside folders', async () => {
     await (await signIn(server.url)).search('harrow')
-    expect(server.requests.at(-1)).toContain('includeItemTypes=Movie%2CSeries%2CEpisode')
+    expect(server.requests.at(-1)).toContain('includeItemTypes=Movie%2CSeries')
   })
   it('keeps the token out of the video address', async () => {
     const info = await (await signIn(server.url)).playInfo('movie')

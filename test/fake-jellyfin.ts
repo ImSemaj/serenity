@@ -13,18 +13,44 @@ export interface Report {
   paused: boolean
 }
 
+export interface FakeItem {
+  Id: string
+  Type: string
+  Name: string
+  library?: string
+  DateCreated?: string
+  SeriesId?: string
+  [field: string]: unknown
+}
+
+const VIEWS = [
+  { Id: 'lib-movies', Name: 'Movies', CollectionType: 'movies' },
+  { Id: 'lib-anime', Name: 'Anime', CollectionType: 'tvshows' },
+  { Id: 'lib-hidden', Name: 'Home Videos', CollectionType: 'homevideos' },
+]
+const day = (number: number) => `2026-12-${String(number).padStart(2, '0')}T00:00:00Z`
+const ITEMS: FakeItem[] = [
+  { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
+  { Id: 'episode-8', Type: 'Episode', Name: 'What it carried', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 8, RunTimeTicks: 300_000_000, UserData: { Played: false } },
+  { Id: 'movie', Type: 'Movie', Name: 'Harrow Pass', library: 'lib-movies', ProductionYear: 2024, DateCreated: day(3), RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 0, Played: false }, BackdropImageTags: ['b1'], ImageTags: { Primary: 'p1' } },
+  { Id: 'lantern', Type: 'Series', Name: 'Lantern Tide', library: 'lib-anime', ProductionYear: 2026, DateCreated: day(1), DateLastMediaAdded: day(9), UserData: { Played: false }, BackdropImageTags: ['b2'], ImageTags: { Primary: 'p2', Logo: 'l2' } },
+]
+
 /** A small stand-in for Jellyfin 12: new sign-in header only, real file streaming. */
-export async function fakeJellyfin() {
+export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { items?: FakeItem[]; views?: typeof VIEWS; art?: (id: string, type: string) => string } = {}) {
   const reports: Report[] = []
   const requests: string[] = []
-  const state = { failReports: false, cutStreamAfter: 0, staysDown: false }
+  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[] }
   let cut = false
 
-  const items = [
-    { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
-    { Id: 'movie', Type: 'Movie', Name: 'Harrow Pass', ProductionYear: 2024, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 0, Played: false } },
-    { Id: 'series', Type: 'Series', Name: 'Saltglass', ProductionYear: 2025, UserData: { Played: false } },
-  ]
+  function find(query: URLSearchParams) {
+    const types = query.get('includeItemTypes')?.split(',')
+    const term = query.get('searchTerm')?.toLowerCase()
+    const parent = query.get('parentId')
+    const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent))
+    const start = Number(query.get('startIndex') ?? 0)
+    return { Items: found.slice(start, start + Number(query.get('limit') ?? 100)), TotalRecordCount: found.length }
+  }
 
   async function answer(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', 'http://test')
@@ -48,9 +74,29 @@ export async function fakeJellyfin() {
     }
     if (!header.includes(`Token="${TOKEN}"`)) return json({}, 401)
 
-    if (path === '/UserItems/Resume') return json({ Items: items.slice(0, 1) })
-    if (path === '/Items') return json({ Items: items.filter((item) => item.Name.toLowerCase().includes((url.searchParams.get('searchTerm') ?? '').toLowerCase())) })
-    if (path === '/Shows/series/Episodes') return json({ Items: items.slice(0, 1) })
+    if (state.brokenPaths.some((broken) => path.startsWith(broken))) return json({}, 500)
+    if (path === '/UserViews') return json({ Items: views })
+    if (path === '/UserItems/Resume') return json({ Items: items.filter((item) => (item.UserData as { PlaybackPositionTicks?: number })?.PlaybackPositionTicks) })
+    if (path === '/Shows/NextUp') return json({ Items: items.filter((item) => item.nextUp || item.Id === 'episode-8') })
+    if (path === '/Items') return json(find(url.searchParams))
+    const picture = /^\/Items\/([^/]+)\/Images\/(\w+)$/.exec(path)
+    if (picture) {
+      if (!art) return json({}, 404)
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' })
+      return createReadStream(art(picture[1]!, picture[2]!)).pipe(response)
+    }
+    const episodesOf = /^\/Shows\/([^/]+)\/Episodes$/.exec(path)?.[1]
+    if (episodesOf) return json({ Items: items.filter((item) => item.Type === 'Episode' && item.SeriesId === episodesOf) })
+    const ancestorsOf = /^\/Items\/([^/]+)\/Ancestors$/.exec(path)?.[1]
+    if (ancestorsOf) return json([{ Type: 'Folder', Name: 'media' }, { Type: 'CollectionFolder', Name: views.find((view) => view.Id === items.find((item) => item.Id === ancestorsOf)?.library)?.Name }, { Type: 'AggregateFolder', Name: 'root' }])
+    const played = /^\/UserPlayedItems\/([^/]+)$/.exec(path)?.[1]
+    if (played) {
+      const item = items.find((item) => item.Id === played)
+      if (item) item.UserData = { Played: request.method === 'POST' }
+      return json({})
+    }
+    const single = items.find((item) => path === `/Items/${item.Id}`)
+    if (single) return json(single)
     if (path.endsWith('/PlaybackInfo')) {
       const external = path.includes('movie') ? [{ Type: 'Subtitle', Index: 4, Codec: 'subrip', IsExternal: true, Language: 'eng', DisplayTitle: 'English' }] : []
       return json({ PlaySessionId: 'session', MediaSources: [{ Id: 'source', MediaStreams: external }] })

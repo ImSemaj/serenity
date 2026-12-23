@@ -8,14 +8,25 @@ export interface Cipher {
   decrypt(data: Buffer): Promise<string>
 }
 
+export interface WindowPlace {
+  x: number
+  y: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
 interface Saved {
   installId: string
+  window?: WindowPlace
   mpvPath?: string
   session?: Omit<Session, 'token'> & { encryptedToken: string }
 }
 
 /** Settings on disk. The sign-in token is encrypted; the password is never saved. */
 export class Store {
+  private writing: Promise<void> = Promise.resolve()
+
   private constructor(
     private readonly file: string,
     private readonly cipher: Cipher,
@@ -47,6 +58,15 @@ export class Store {
     await this.write()
   }
 
+  get window() {
+    return this.data.window
+  }
+
+  async setWindow(place: WindowPlace) {
+    this.data = { ...this.data, window: place }
+    await this.write()
+  }
+
   async session(): Promise<Session | undefined> {
     if (!this.data.session) return undefined
     const { encryptedToken, ...session } = this.data.session
@@ -67,9 +87,18 @@ export class Store {
     await this.write()
   }
 
-  private async write() {
-    await mkdir(dirname(this.file), { recursive: true })
-    await writeFile(`${this.file}.new`, JSON.stringify(this.data, null, 2))
-    await rename(`${this.file}.new`, this.file)
+  /** Resolves once everything is on disk. */
+  flush() {
+    return this.writing.catch(() => {})
+  }
+
+  /** One write at a time, and never a half-written file. */
+  private write() {
+    this.writing = this.writing.catch(() => {}).then(async () => {
+      await mkdir(dirname(this.file), { recursive: true })
+      await writeFile(`${this.file}.new`, JSON.stringify(this.data, null, 2))
+      await rename(`${this.file}.new`, this.file)
+    })
+    return this.writing
   }
 }

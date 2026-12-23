@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
-import type { Title } from '../shared/types'
+import { DEFAULTS, plain } from '../shared/defaults'
+import type { Details, ErrorCode, Home, LibraryInfo, Page, Title } from '../shared/types'
+import { imagesFor, type ItemImages } from './art'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -32,7 +34,7 @@ export interface Progress {
 export class FriendlyError extends Error {
   constructor(
     message: string,
-    readonly code?: 'mpv-missing' | 'signed-out',
+    readonly code?: ErrorCode,
   ) {
     super(message)
   }
@@ -106,17 +108,83 @@ export class Jellyfin {
     await this.call('/Sessions/Logout', { method: 'POST' })
   }
 
+  /** Everything the home screen shows, asked for in one go. */
+  async home(): Promise<Home> {
+    const libraries = await this.libraries() // Fails first, and clearly, when the server is off.
+    const [watching, picks, unwatched, ...shelves] = await Promise.all([
+      this.optional(this.continueWatching()),
+      this.optional(this.titles('/Items', { ...TITLES, sortBy: 'Random', isPlayed: 'false', limit: '12' })),
+      this.optional(this.titles('/Items', { ...TITLES, sortBy: 'DateCreated', sortOrder: 'Descending', isPlayed: 'false', limit: '20' })),
+      ...libraries.map(async (library) => ({ ...library, titles: await this.optional(this.newest(library.id)) })),
+    ])
+    const recent = shelves.flatMap((shelf) => shelf.titles).sort((a, b) => b.added - a.added).slice(0, 20)
+    const hasBackdrop = (title: Title) => title.images.backdrop
+    const featured = recent.filter(hasBackdrop)
+    return {
+      featured: (featured.length ? featured : unwatched.filter(hasBackdrop)).slice(0, 5),
+      watching,
+      recent,
+      picks: picks.filter(hasBackdrop),
+      rows: DEFAULTS.rows
+        .map((name) => shelves.find((shelf) => plain(shelf.name) === plain(name)))
+        .filter((shelf) => shelf !== undefined && shelf.titles.length > 0) as Home['rows'],
+    }
+  }
+
+  async libraries(): Promise<LibraryInfo[]> {
+    const { Items } = await this.json<{ Items?: { Id: string; Name: string; CollectionType?: string }[] }>(`/UserViews?userId=${this.session.userId}`)
+    return (Items ?? [])
+      .filter(({ CollectionType }) => !CollectionType || CollectionType === 'movies' || CollectionType === 'tvshows')
+      .map(({ Id, Name }) => ({ id: Id, name: Name }))
+  }
+
+  /** What's half watched, then the next episode of shows in progress. One card per show. */
   async continueWatching(): Promise<Title[]> {
-    return this.titles('/UserItems/Resume', { mediaTypes: 'Video', limit: '12' })
+    const since = new Date(Date.now() - 180 * 86_400_000).toISOString()
+    const [resume, next] = await Promise.all([
+      this.titles('/UserItems/Resume', { mediaTypes: 'Video', limit: '20' }),
+      this.optional(this.titles('/Shows/NextUp', { limit: '20', enableResumable: 'false', nextUpDateCutoff: since })),
+    ])
+    const seen = new Set<string>()
+    return [...resume, ...next].filter((title) => {
+      const id = title.showId ?? title.id
+      return !seen.has(id) && seen.add(id)
+    })
+  }
+
+  private newest(libraryId: string) {
+    return this.titles('/Items', { ...TITLES, parentId: libraryId, sortBy: 'DateLastContentAdded,DateCreated', sortOrder: 'Descending', limit: '20' })
+  }
+
+  async browse(libraryId: string | undefined, start: number): Promise<Page> {
+    return this.page('/Items', { ...TITLES, ...(libraryId && { parentId: libraryId }), sortBy: 'SortName', startIndex: String(start), limit: '60' })
   }
 
   async search(term: string): Promise<Title[]> {
-    // Jellyfin 12 only looks inside folders when the item types are named.
-    return this.titles('/Items', { searchTerm: term, recursive: 'true', includeItemTypes: 'Movie,Series,Episode', limit: '30' })
+    return this.titles('/Items', { ...TITLES, searchTerm: term, limit: '60' })
   }
 
-  async episodes(seriesId: string): Promise<Title[]> {
-    return this.titles(`/Shows/${encodeURIComponent(seriesId)}/Episodes`, { isMissing: 'false' })
+  async details(id: string): Promise<Details> {
+    const title = toTitle(await this.json<ItemDto>(`/Items/${encodeURIComponent(id)}?userId=${this.session.userId}`))
+    if (title.kind !== 'Series') return { title, episodes: [], next: title }
+    const episodes = await this.titles(`/Shows/${encodeURIComponent(id)}/Episodes`, { isMissing: 'false' })
+    return { title, episodes, next: upNext(episodes) }
+  }
+
+  async setWatched(id: string, watched: boolean) {
+    await this.call(`/UserPlayedItems/${encodeURIComponent(id)}?userId=${this.session.userId}`, { method: watched ? 'POST' : 'DELETE' })
+  }
+
+  /** The library a title belongs to, for its audio and subtitle languages. */
+  async libraryOf(title: Title): Promise<string | undefined> {
+    const id = encodeURIComponent(title.showId ?? title.id)
+    const parents = await this.json<{ Name?: string; Type?: string }[]>(`/Items/${id}/Ancestors?userId=${this.session.userId}`)
+    return parents.find((parent) => parent.Type === 'CollectionFolder')?.Name
+  }
+
+  /** A picture, by its Jellyfin path. */
+  picture(path: string): Promise<Response> {
+    return this.call(path)
   }
 
   async playInfo(itemId: string): Promise<PlayInfo> {
@@ -178,10 +246,22 @@ export class Jellyfin {
     })
   }
 
+  private async page(path: string, query: Record<string, string>): Promise<Page> {
+    const params = new URLSearchParams({ userId: this.session.userId, enableUserData: 'true', imageTypeLimit: '1', fields: 'Overview,DateCreated,DateLastMediaAdded', ...query })
+    const { Items, TotalRecordCount } = await this.json<{ Items?: ItemDto[]; TotalRecordCount?: number }>(`${path}?${params}`)
+    return { titles: (Items ?? []).map(toTitle), total: TotalRecordCount ?? 0 }
+  }
+
   private async titles(path: string, query: Record<string, string>): Promise<Title[]> {
-    const params = new URLSearchParams({ userId: this.session.userId, enableUserData: 'true', ...query })
-    const { Items } = await this.json<{ Items?: ItemDto[] }>(`${path}?${params}`)
-    return (Items ?? []).map(toTitle)
+    return (await this.page(path, query)).titles
+  }
+
+  /** One row failing shouldn't empty the whole screen. */
+  private optional(titles: Promise<Title[]>): Promise<Title[]> {
+    return titles.catch((error) => {
+      if (error instanceof FriendlyError && error.code === 'signed-out') throw error
+      return []
+    })
   }
 
   private async json<T>(path: string, options?: CallOptions): Promise<T> {
@@ -200,17 +280,21 @@ export class Jellyfin {
   }
 }
 
+/** Jellyfin 12 only looks inside folders when the item types are named. */
+const TITLES = { recursive: 'true', includeItemTypes: 'Movie,Series' }
+
 interface CallOptions {
   method?: string
   body?: unknown
 }
 
-interface ItemDto {
-  Id: string
+interface ItemDto extends ItemImages {
   Type: Title['kind']
   Name: string
   SeriesName?: string
-  SeriesId?: string
+  Overview?: string
+  DateCreated?: string
+  DateLastMediaAdded?: string
   ParentIndexNumber?: number
   IndexNumber?: number
   ProductionYear?: number
@@ -238,7 +322,20 @@ const toTitle = (item: ItemDto): Title => ({
   runtimeMs: toMs(item.RunTimeTicks),
   resumeMs: toMs(item.UserData?.PlaybackPositionTicks),
   watched: item.UserData?.Played ?? false,
+  overview: item.Overview ?? '',
+  added: Date.parse(item.DateLastMediaAdded ?? item.DateCreated ?? '') || 0,
+  images: imagesFor(item),
 })
+
+/** The episode in progress, or the one after the last watched, or the first. Specials don't count. */
+export function upNext(episodes: Title[]): Title | undefined {
+  const regular = episodes.filter((episode) => episode.season !== 0)
+  const list = regular.length ? regular : episodes
+  const started = list.findLast((episode) => episode.resumeMs > 0)
+  if (started) return started
+  const last = list.findLastIndex((episode) => episode.watched)
+  return list[last + 1] ?? list[0]
+}
 
 function subtitleExtension(codec?: string) {
   const name = (codec ?? 'srt').toLowerCase()

@@ -1,16 +1,21 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, net, safeStorage, session as electronSession } from 'electron'
-import type { Account, Languages, PlaybackUpdate, Result, Title } from '../shared/types'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session as electronSession } from 'electron'
+import { languagesFor } from '../shared/defaults'
+import type { Account, PlaybackUpdate, Result, Title } from '../shared/types'
+import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
 import { findMpv } from './find-mpv'
 import { type Fetch, FriendlyError, Jellyfin } from './jellyfin'
 import { Mpv } from './mpv'
 import { Playback } from './playback'
+import { shadeOf } from './shade'
 import { Store } from './store'
 
 // Chromium's network stack trusts the same certificates as Windows does.
 const fetchFn: Fetch = (url, init) => net.fetch(url, init)
+
+protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 let window: BrowserWindow | undefined
 let store: Store
@@ -72,15 +77,39 @@ handle('sign-out', async () => {
   return null
 })
 
-handle('continue-watching', () => signedIn().continueWatching())
+handle('home', () => signedIn().home())
+handle('libraries', () => signedIn().libraries())
+handle('browse', (libraryId: string | undefined, start: number) => signedIn().browse(libraryId, start))
 handle('search', (term: string) => signedIn().search(term))
-handle('episodes', (seriesId: string) => signedIn().episodes(seriesId))
+handle('details', (id: string) => signedIn().details(id))
+handle('set-watched', async (id: string, watched: boolean) => {
+  await signedIn().setWatched(id, watched)
+  return null
+})
 
-handle('play', async (title: Title, languages: Languages, fromStart: boolean) => {
+const shades = new Map<string, Promise<string | null>>()
+handle('shade', (image: string) => {
+  let shade = shades.get(image)
+  if (!shade) {
+    shade = readShade(image).catch(() => null)
+    shades.set(image, shade)
+  }
+  return shade
+})
+
+async function readShade(image: string) {
+  const path = artPath(`${image}?w=64`, true)
+  if (!path) return null
+  const picture = nativeImage.createFromBuffer(Buffer.from(await (await signedIn().picture(path)).arrayBuffer()))
+  return picture.isEmpty() ? null : shadeOf(picture.toBitmap())
+}
+
+handle('play', async (title: Title, fromStart: boolean) => {
   const client = signedIn()
   if (!mpvPath || !existsSync(mpvPath)) mpvPath = (await findMpv()) ?? ''
   if (!mpvPath) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
-  await playback.play(client, title, languages, fromStart ? 0 : title.resumeMs)
+  const library = await client.libraryOf(title).catch(() => undefined)
+  await playback.play(client, title, languagesFor(library), fromStart ? 0 : title.resumeMs)
   return null
 })
 
@@ -105,15 +134,27 @@ handle('choose-mpv', async () => {
 })
 
 function createWindow() {
+  const { maximized = true, ...bounds } = store.window ?? {}
+  // A monitor may have been unplugged since last time.
+  const onScreen = 'x' in bounds && screen.getAllDisplays().some(({ workArea: area }) =>
+    bounds.x < area.x + area.width - 100 && bounds.x + bounds.width > area.x + 100 && bounds.y >= area.y - 10 && bounds.y < area.y + area.height - 100)
   window = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 640,
-    minHeight: 480,
+    width: 1440,
+    height: 900,
+    ...(onScreen && bounds),
+    minWidth: 720,
+    minHeight: 540,
     backgroundColor: '#0f222d',
     autoHideMenuBar: true,
     show: false,
+    // The artwork runs to the top edge, with Windows' own buttons on top of it.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: '#ffffff', height: 64 },
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  if (maximized) window.maximize()
+  window.on('close', () => {
+    if (window) void store.setWindow({ ...window.getNormalBounds(), maximized: window.isMaximized() })
   })
   window.once('ready-to-show', () => window?.show())
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -138,6 +179,11 @@ if (!app.requestSingleInstanceLock()) {
       encrypt: (text) => safeStorage.encryptStringAsync(text),
       decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
     })
+    protocol.handle(ART_SCHEME, async (request) => {
+      const path = artPath(request.url)
+      if (!path || !jellyfin) return new Response(null, { status: 404 })
+      return jellyfin.picture(path).catch(() => new Response(null, { status: 502 }))
+    })
     mpvPath = store.mpvPath ?? ''
     const saved = await store.session()
     if (saved) jellyfin = new Jellyfin(saved, app.getVersion(), fetchFn)
@@ -154,6 +200,7 @@ if (!app.requestSingleInstanceLock()) {
     void playback
       .close()
       .catch(() => {})
+      .then(() => store?.flush())
       .finally(() => {
         discord.close()
         closed = true

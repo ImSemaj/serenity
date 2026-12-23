@@ -1,7 +1,7 @@
 {
   "name": "serenity",
   "productName": "Serenity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A clean Jellyfin desktop client that plays through mpv",
   "author": "ImSemaj",
@@ -14,6 +14,7 @@
     "dist:win": "npm run build && electron-builder --win --publish never"
   },
   "devDependencies": {
+    "@fontsource-variable/albert-sans": "5.3.1",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",

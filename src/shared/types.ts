@@ -4,6 +4,15 @@ export interface Account {
   userName: string
 }
 
+/** Addresses the page can load. Add `?w=` and a width in pixels. */
+export interface Images {
+  poster?: string
+  backdrop?: string
+  logo?: string
+  /** A wide picture, for cards when there is no backdrop. */
+  still?: string
+}
+
 export interface Title {
   id: string
   kind: 'Movie' | 'Series' | 'Episode'
@@ -17,12 +26,41 @@ export interface Title {
   runtimeMs: number
   resumeMs: number
   watched: boolean
+  overview: string
+  /** When it, or its newest episode, was added. */
+  added: number
+  images: Images
+}
+
+export interface LibraryInfo {
+  id: string
+  name: string
+}
+
+export interface Home {
+  featured: Title[]
+  watching: Title[]
+  recent: Title[]
+  picks: Title[]
+  rows: (LibraryInfo & { titles: Title[] })[]
+}
+
+export interface Details {
+  title: Title
+  episodes: Title[]
+  /** What the main button plays: the movie, or the episode you're up to. */
+  next?: Title
+}
+
+export interface Page {
+  titles: Title[]
+  total: number
 }
 
 export interface Languages {
-  /** Three-letter codes. An empty string leaves the choice to the file. */
+  /** Three-letter code. An empty string leaves the choice to the file. */
   audio: string
-  /** 'off' hides subtitles. */
+  /** Three-letter code, or 'off'. */
   subtitles: string
 }
 
@@ -39,16 +77,23 @@ export type PlaybackUpdate =
   | { type: 'ended'; problem?: string }
   | { type: 'warning'; message: string }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; message: string; code?: 'mpv-missing' | 'signed-out' }
+export type ErrorCode = 'mpv-missing' | 'signed-out'
+export type Result<T> = { ok: true; value: T } | { ok: false; message: string; code?: ErrorCode }
 
 export interface SerenityApi {
   account(): Promise<Result<Account | null>>
   signIn(server: string, user: string, password: string): Promise<Result<Account>>
   signOut(): Promise<Result<null>>
-  continueWatching(): Promise<Result<Title[]>>
+  home(): Promise<Result<Home>>
+  libraries(): Promise<Result<LibraryInfo[]>>
+  /** One page of a library, or of everything when no library is given. */
+  browse(libraryId: string | undefined, start: number): Promise<Result<Page>>
   search(term: string): Promise<Result<Title[]>>
-  episodes(seriesId: string): Promise<Result<Title[]>>
-  play(title: Title, languages: Languages, fromStart: boolean): Promise<Result<null>>
+  details(id: string): Promise<Result<Details>>
+  setWatched(id: string, watched: boolean): Promise<Result<null>>
+  /** A deep shade taken from a picture, or null to use the default. */
+  shade(image: string): Promise<Result<string | null>>
+  play(title: Title, fromStart: boolean): Promise<Result<null>>
   stop(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void
