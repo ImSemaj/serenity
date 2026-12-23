@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import electronUpdater from 'electron-updater'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, shell, session as electronSession } from 'electron'
 import { GROUNDS, type Settings, settingsFrom } from '../shared/settings'
 import type { TrackPicks } from '../shared/tracks'
@@ -15,6 +16,7 @@ import { Mpv } from './mpv'
 import { Outbox } from './outbox'
 import { Playback } from './playback'
 import { shadeOf } from './shade'
+import { KEY_URL, Updates } from './updates'
 import { Store } from './store'
 
 // Chromium's network stack trusts the same certificates as Windows does.
@@ -36,6 +38,7 @@ const mpv = new Mpv(() => ({
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
 let outbox: Outbox
 let aniList: AniList
+let updates: Updates
 /** Finishing something and closing Serenity straight away still has to count. */
 let recording: Promise<void> = Promise.resolve()
 const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate, () => settingsFrom(store.settings))
@@ -102,6 +105,7 @@ handle('settings', async () => settingsFrom(store.settings, await jellyfin?.libr
 handle('save-settings', async (settings: Settings) => {
   await store.setSettings(settingsFrom(settings))
   if (!settings.discord) discord.close() // Clears the status right away.
+  updates.settingChanged()
   return null
 })
 handle('about', async () => ({ version: app.getVersion(), mpvPath: await locateMpv() }))
@@ -176,6 +180,34 @@ handle('disconnect-anilist', async () => {
   return null
 })
 
+handle('updates', async () => updates.status())
+handle('open-update-key-page', async () => {
+  await shell.openExternal(KEY_URL)
+  return null
+})
+handle('save-update-key', async (key: string) => {
+  await updates.saveKey(key)
+  return null
+})
+handle('forget-update-key', async () => {
+  await updates.forgetKey()
+  return null
+})
+handle('check-for-updates', async () => {
+  await updates.check()
+  return null
+})
+handle('download-update', async () => {
+  await updates.download()
+  return null
+})
+handle('install-update', async () => {
+  if (updates.status().state !== 'ready') return null
+  await leave()
+  updates.install()
+  return null
+})
+
 handle('choose-mpv', async () => {
   if (!window) return null
   const { filePaths } = await dialog.showOpenDialog(window, {
@@ -244,6 +276,9 @@ if (!app.requestSingleInstanceLock()) {
     outbox = new Outbox({ read: () => store.unsent, write: (unsent) => store.setUnsent(unsent) }, () => jellyfin, () => sendUpdate({ type: 'caught-up' }))
     aniList = new AniList({ read: () => store.aniList(), write: (change) => store.setAniList(change) }, new AnimeIds(join(app.getPath('userData'), 'anime-ids.json'), fetchFn), fetchFn, (message) => sendUpdate({ type: 'warning', message }))
     void aniList.sync() // Anything left from last time.
+    const canUpdate = app.isPackaged && (process.platform === 'win32' || process.env.APPIMAGE !== undefined)
+    updates = new Updates(canUpdate ? electronUpdater.autoUpdater : undefined, { read: () => store.updateKey(), write: (key) => store.setUpdateKey(key) }, fetchFn, () => settingsFrom(store.settings).updates, (status) => sendUpdate({ type: 'update', status }))
+    void updates.start().catch(() => {})
     protocol.handle(ART_SCHEME, async (request) => {
       const path = artPath(request.url)
       if (!path || !jellyfin) return new Response(null, { status: 404 })
@@ -257,22 +292,22 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit())
 
-  // Save the position and close mpv before leaving.
-  let closed = false
   app.on('before-quit', (event) => {
-    if (closed) return
+    if (left) return
     event.preventDefault()
-    void playback
-      .close()
-      .catch(() => {})
-      .then(() => Promise.race([recording, wait(5000)]))
-      .then(() => store?.flush())
-      .finally(() => {
-        discord.close()
-        outbox?.close()
-        aniList?.close()
-        closed = true
-        app.quit()
-      })
+    void leave().finally(() => app.quit())
   })
+}
+
+let left = false
+/** Saves the position and closes mpv, before Serenity goes. */
+async function leave() {
+  await playback.close().catch(() => {})
+  await Promise.race([recording, wait(5000)])
+  await store?.flush()
+  discord.close()
+  outbox?.close()
+  aniList?.close()
+  updates?.close()
+  left = true
 }

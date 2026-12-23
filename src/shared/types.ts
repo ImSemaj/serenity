@@ -111,6 +111,15 @@ export interface NowPlaying {
   paused: boolean
 }
 
+export interface UpdateStatus {
+  /** Whether this copy of Serenity can replace itself. */
+  supported: boolean
+  hasKey: boolean
+  state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'
+  version?: string
+  problem?: string
+}
+
 /** What to play again, from where it stopped. */
 export interface Retry {
   title: Title
@@ -122,6 +131,7 @@ export type PlaybackUpdate =
   | { type: 'ended'; problem?: string; retry?: Retry }
   /** A position from earlier has reached Jellyfin. */
   | { type: 'caught-up' }
+  | { type: 'update'; status: UpdateStatus }
   | { type: 'warning'; message: string }
 
 /** What playback tells the main process. The page doesn't need to hear about finished titles. */
@@ -159,6 +169,15 @@ export interface SerenityApi {
   /** Takes the code from that page. */
   connectAniList(code: string): Promise<Result<string>>
   disconnectAniList(): Promise<Result<null>>
+  updates(): Promise<Result<UpdateStatus>>
+  /** Opens GitHub's page for making a read-only key. */
+  openUpdateKeyPage(): Promise<Result<null>>
+  saveUpdateKey(key: string): Promise<Result<null>>
+  forgetUpdateKey(): Promise<Result<null>>
+  checkForUpdates(): Promise<Result<null>>
+  downloadUpdate(): Promise<Result<null>>
+  /** Closes Serenity and opens the new version. */
+  installUpdate(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void
 }

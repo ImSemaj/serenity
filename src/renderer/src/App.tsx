@@ -1,6 +1,6 @@
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SCALES, type Settings, type Sort } from '../../shared/settings'
-import type { Account, Home, NowPlaying, Title } from '../../shared/types'
+import type { Account, Home, NowPlaying, Title, UpdateStatus } from '../../shared/types'
 import { AppContext, type Actions, type Notice } from './context'
 import { DetailsPage } from './pages/DetailsPage'
 import { HomePage } from './pages/HomePage'
@@ -29,6 +29,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
   const [settings, setSettings] = useState<Settings>()
   const [now, setNow] = useState<NowPlaying>()
   const [notice, setNotice] = useState<Notice>()
+  const [update, setUpdate] = useState<UpdateStatus>()
   const [scrolled, setScrolled] = useState(false)
   /** Goes up whenever watch progress changes, so open pages know to reload. */
   const [version, setVersion] = useState(0)
@@ -102,11 +103,18 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     if (settings) document.documentElement.style.setProperty('--size', String(SCALES[settings.size]))
   }, [settings])
 
+  useEffect(() => void window.serenity.updates().then((result) => result.ok && setUpdate(result.value)), [])
+
   useEffect(
     () =>
       window.serenity.onPlayback((update) => {
         if (update.type === 'playing') return setNow(update.now)
         if (update.type === 'warning') return setNotice({ text: update.message })
+        if (update.type === 'update') {
+          setUpdate(update.status)
+          if (update.status.state === 'ready') setNotice({ text: `Serenity ${update.status.version} is ready.`, restart: true })
+          return
+        }
         if (update.type === 'caught-up') return setVersion((version) => version + 1)
         setNow(undefined)
         if (update.problem) setNotice({ text: update.problem, retry: update.retry })
@@ -193,7 +201,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
         <Activity key={`${depth} ${page.at} ${page.at === 'details' ? page.id : ''}`} mode={page === screen ? 'visible' : 'hidden'}>
           {page.at === 'home' && <HomePage home={home} problem={homeProblem} onRetry={() => void loadHome()} />}
           {page.at === 'library' && <LibraryPage library={page.library} sort={page.sort} onChoose={(library) => setTrail([...trail.slice(0, -1), { at: 'library', library }])} onSort={(sort) => changeSort(page.library, sort)} />}
-          {page.at === 'settings' && <SettingsPage account={account} home={home} onChange={(change) => void changeSettings(change)} onSignOut={() => void signOut()} />}
+          {page.at === 'settings' && <SettingsPage account={account} home={home} update={update} onChange={(change) => void changeSettings(change)} onSignOut={() => void signOut()} />}
           {page.at === 'search' && <LibraryPage term={page.term} />}
           {page.at === 'details' && <DetailsPage id={page.id} preview={page.title} onBack={back} />}
         </Activity>
@@ -204,6 +212,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
           <div className="toast" role="alert">
             <span>{notice.text}</span>
             {notice.retry && <button className="dark" onClick={() => actions.play(notice.retry!.title, false, notice.retry!.picks)}>Try again</button>}
+            {notice.restart && <button className="dark" onClick={() => void window.serenity.installUpdate()}>Restart and update</button>}
             {notice.chooseMpv && <button className="dark" onClick={() => void chooseMpv()}>Choose mpv</button>}
             <button className="plain" onClick={() => setNotice(undefined)}>Dismiss</button>
           </div>

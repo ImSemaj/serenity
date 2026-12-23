@@ -16,4 +16,17 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+linux:
+  target: AppImage
+  category: AudioVideo
+  syncDesktopName: true
+  artifactName: Serenity-${version}.${ext}
+# Runs without the old fuse2 library, which Arch-based systems leave out.
+toolsets:
+  appimage: 1.0.3
+publish:
+  provider: github
+  owner: ImSemaj
+  repo: serenity
+  private: true
 electronLanguages: [en-US]

@@ -10,7 +10,7 @@ it('starts with the agreed defaults', () => {
   expect(shown(settings)).toEqual(['Movies', 'TV Shows', 'Anime', 'Anime Movies'])
   expect(settings.libraries.map(({ name }) => name).slice(4)).toEqual(['Film Francais', 'Japan Movies', 'Korean Movies', 'Korean TV Shows', 'Series Francaises'])
   expect(settings.libraries.every((library) => library.used)).toBe(true)
-  expect(settings).toMatchObject({ source: 'recent', rotateSeconds: 9, background: 'artwork', size: 'medium', useMpvConfig: true, autoplay: true, intros: 'button', discord: true })
+  expect(settings).toMatchObject({ source: 'recent', rotateSeconds: 9, background: 'artwork', size: 'medium', useMpvConfig: true, autoplay: true, intros: 'button', discord: true, updates: true })
   expect(settings.topRows).toEqual(['watching', 'recent', 'pick'].map((id) => ({ id, shown: true })))
 })
 
@@ -20,7 +20,7 @@ it('comes back exactly as it was saved', () => {
     ...first,
     topRows: [first.topRows[2]!, { ...first.topRows[0]!, shown: false }, first.topRows[1]!],
     libraries: first.libraries.toReversed().map((library, index) => ({ ...library, shown: index % 2 === 0, used: index > 2, languages: { audio: 'kor', subtitles: 'off' }, sort: { by: index % 2 ? 'year' : 'added', descending: index > 4 } })),
-    source: 'random', rotateSeconds: 0, background: 'black', sort: { by: 'rating', descending: true }, size: 'large', useMpvConfig: false, autoplay: false, intros: 'skip', discord: false,
+    source: 'random', rotateSeconds: 0, background: 'black', sort: { by: 'rating', descending: true }, size: 'large', useMpvConfig: false, autoplay: false, intros: 'skip', discord: false, updates: false,
   }
   const saved = JSON.parse(JSON.stringify(settingsFrom(changed)))
   expect(settingsFrom(saved, server)).toEqual(changed)

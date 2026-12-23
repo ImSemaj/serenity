@@ -173,7 +173,10 @@ const clip = (text: string) => (text.length > 128 ? `${text.slice(0, 127)}…` :
 
 function pipeNames(): string[] {
   const folder = process.env.XDG_RUNTIME_DIR ?? process.env.TMPDIR ?? '/tmp'
-  return Array.from({ length: 10 }, (_, n) => (process.platform === 'win32' ? `\\\\?\\pipe\\discord-ipc-${n}` : join(folder, `discord-ipc-${n}`)))
+  const names = Array.from({ length: 10 }, (_, n) => `discord-ipc-${n}`)
+  if (process.platform === 'win32') return names.map((name) => `\\\\?\\pipe\\${name}`)
+  // Discord from Flatpak keeps its socket in a folder of its own.
+  return ['', 'app/com.discordapp.Discord'].flatMap((inside) => names.map((name) => join(folder, inside, name)))
 }
 
 async function firstOpen(pipes: string[]): Promise<Socket | undefined> {

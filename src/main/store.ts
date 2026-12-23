@@ -25,6 +25,7 @@ interface Saved {
   window?: WindowPlace
   mpvPath?: string
   settings?: Partial<Settings>
+  encryptedUpdateKey?: string
   aniList?: { name?: string; encryptedToken?: string; pending?: Watched[]; last?: string }
   /** Positions Jellyfin hasn't accepted yet. */
   unsent?: Unsent[]
@@ -72,6 +73,16 @@ export class Store {
 
   async setSettings(settings: Settings) {
     this.data = { ...this.data, settings }
+    await this.write()
+  }
+
+  async updateKey(): Promise<string | undefined> {
+    const key = this.data.encryptedUpdateKey
+    return key ? this.cipher.decrypt(Buffer.from(key, 'base64')).catch(() => undefined) : undefined
+  }
+
+  async setUpdateKey(key: string | undefined) {
+    this.data = { ...this.data, encryptedUpdateKey: key && (await this.cipher.encrypt(key)).toString('base64') }
     await this.write()
   }
 

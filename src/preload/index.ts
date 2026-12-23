@@ -23,6 +23,13 @@ const api: SerenityApi = {
   openAniList: () => ipcRenderer.invoke('open-anilist'),
   connectAniList: (code) => ipcRenderer.invoke('connect-anilist', code),
   disconnectAniList: () => ipcRenderer.invoke('disconnect-anilist'),
+  updates: () => ipcRenderer.invoke('updates'),
+  openUpdateKeyPage: () => ipcRenderer.invoke('open-update-key-page'),
+  saveUpdateKey: (key) => ipcRenderer.invoke('save-update-key', key),
+  forgetUpdateKey: () => ipcRenderer.invoke('forget-update-key'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('download-update'),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
   chooseMpv: () => ipcRenderer.invoke('choose-mpv'),
   onPlayback: (listener) => {
     const receive = (_event: IpcRendererEvent, update: PlaybackUpdate) => listener(update)

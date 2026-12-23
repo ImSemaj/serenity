@@ -7,6 +7,8 @@ export interface Notice {
   text: string
   retry?: Retry
   chooseMpv?: boolean
+  /** A new version is waiting. */
+  restart?: boolean
 }
 
 export interface Actions {

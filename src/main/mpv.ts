@@ -8,6 +8,18 @@ import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as wait } from 'node:timers/promises'
 import { FriendlyError } from './jellyfin'
 
+/** On Linux the app's package puts its own folders first in these. mpv belongs to the system, so it shouldn't load from there. */
+export function systemEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (!env.APPDIR) return env
+  const clean = { ...env }
+  for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    const kept = env[name]?.split(':').filter((folder) => folder && folder !== env.APPDIR && !folder.startsWith(`${env.APPDIR}/`))
+    if (kept?.length) clean[name] = kept.join(':')
+    else delete clean[name]
+  }
+  return clean
+}
+
 export interface MpvEvent {
   event: string
   name?: string
@@ -115,7 +127,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
         '--save-position-on-quit=no',
         `--input-ipc-server=${pipe}`,
       ],
-      { stdio: 'ignore', windowsHide: false },
+      { stdio: 'ignore', windowsHide: false, env: systemEnv() },
     )
     this.process = child
 
@@ -132,7 +144,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
     while (!this.socket) {
       if (failure || child.exitCode !== null) {
         this.process = undefined
-        throw new FriendlyError('mpv couldn’t start. Choose mpv.exe again, then retry.', 'mpv-missing')
+        throw new FriendlyError('mpv couldn’t start. Choose it again in Settings, then retry.', 'mpv-missing')
       }
       const socket = await open(pipe)
       if (socket) this.attach(socket)

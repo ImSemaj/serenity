@@ -42,6 +42,8 @@ export interface Settings {
   autoplay: boolean
   intros: Intros
   discord: boolean
+  /** Install new versions of Serenity when it closes. */
+  updates: boolean
 }
 
 export const SCALES: Record<Size, number> = { small: 0.82, medium: 1, large: 1.2 }
@@ -80,6 +82,7 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
     intros: INTROS.includes(saved.intros!) ? saved.intros! : 'button',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),
+    updates: flag(saved.updates, true),
   }
 }
 

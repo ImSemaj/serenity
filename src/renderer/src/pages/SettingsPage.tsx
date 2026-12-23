@@ -1,9 +1,12 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ROTATIONS, SCALES, type Background, type Intros, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
-import type { Account, Home } from '../../../shared/types'
+import type { Account, Home, UpdateStatus } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, useShade, widePicture } from '../parts'
+import { AniListGroup } from './AniListGroup'
 import { ROW_NAMES, shownShelves, topTitles } from './HomePage'
+import { Choice, Group, Option, Switch } from './options'
+import { UpdatesGroup } from './UpdatesGroup'
 
 const TABS = ['Home', 'Appearance', 'Playback', 'Accounts', 'App'] as const
 const SOURCES: Record<Source, string> = { recent: 'Recently added', unwatched: 'Unwatched', random: 'Random' }
@@ -16,11 +19,12 @@ const SHORTCUTS = [['Search', 'Ctrl', 'F'], ['Settings', 'Ctrl', ','], ['Fullscr
 interface Props {
   account: Account
   home?: Home
+  update?: UpdateStatus
   onChange: (change: Partial<Settings>) => void
   onSignOut: () => void
 }
 
-export function SettingsPage({ account, home, onChange, onSignOut }: Props) {
+export function SettingsPage({ account, home, update, onChange, onSignOut }: Props) {
   const { settings, fail } = useApp()
   const [tab, setTab] = useState<(typeof TABS)[number]>('Home')
   const [about, setAbout] = useState<{ version: string; mpvPath: string }>()
@@ -175,7 +179,7 @@ export function SettingsPage({ account, home, onChange, onSignOut }: Props) {
                 </Group>
               </div>
               <div>
-                <Group title="About"><Option label="Version">{about?.version}</Option></Group>
+                <UpdatesGroup version={about?.version} status={update} onAutomatic={(updates) => onChange({ updates })} />
               </div>
             </>
           )}
@@ -183,92 +187,6 @@ export function SettingsPage({ account, home, onChange, onSignOut }: Props) {
       </div>
     </main>
   )
-}
-
-function AniListGroup({ libraries, onSync }: { libraries: LibrarySettings[]; onSync: (id: string, anilist: boolean) => void }) {
-  const { fail, version } = useApp()
-  const [status, setStatus] = useState<{ name?: string; last?: string; waiting: number }>()
-  const [opened, setOpened] = useState(false)
-  const [code, setCode] = useState('')
-  const [checking, setChecking] = useState(false)
-  const [problem, setProblem] = useState('')
-
-  const refresh = () => void window.serenity.aniList().then((result) => (result.ok ? setStatus(result.value) : fail(result)))
-  useEffect(refresh, [version, fail])
-
-  async function open() {
-    const result = await window.serenity.openAniList()
-    if (result.ok) setOpened(true)
-    else fail(result)
-  }
-
-  async function connect(event: FormEvent) {
-    event.preventDefault()
-    setChecking(true)
-    setProblem('')
-    const result = await window.serenity.connectAniList(code)
-    setChecking(false)
-    if (!result.ok) return setProblem(result.message)
-    setCode('')
-    setOpened(false)
-    refresh()
-  }
-
-  async function disconnect() {
-    const result = await window.serenity.disconnectAniList()
-    if (result.ok) refresh()
-    else fail(result)
-  }
-
-  if (!status) return null
-  if (!status.name) {
-    return (
-      <Group title="AniList">
-        <Option label="Not connected" help="Connect to update your list as you watch."><button className="soft" onClick={() => void open()}>{opened ? 'Open AniList again' : 'Connect'}</button></Option>
-        {opened && (
-          <Option stacked label="Paste the code from AniList" help="Approve Serenity in your browser, then copy the whole code it shows you.">
-            <form className="code" onSubmit={(event) => void connect(event)}>
-              <input type="password" aria-label="Code from AniList" autoFocus spellCheck={false} value={code} onChange={(event) => setCode(event.target.value)} />
-              <button className="solid" disabled={checking}>{checking ? 'Checking…' : 'Save'}</button>
-            </form>
-            {problem && <p role="alert">{problem}</p>}
-          </Option>
-        )}
-      </Group>
-    )
-  }
-  return (
-    <Group title="AniList">
-      <Option label={`Connected as ${status.name}`} help={[status.last ? `Last recorded: ${status.last}.` : 'Your list updates when you finish something.', status.waiting > 0 && `${status.waiting} waiting to be sent.`].filter(Boolean).join(' ')}>
-        <button className="soft" onClick={() => void disconnect()}>Disconnect</button>
-      </Option>
-      <Option stacked label="Libraries to sync" help="Click one to turn it on or off.">
-        {libraries.map(({ id, name, anilist }) => <button key={id} className={anilist ? 'solid' : 'soft'} aria-pressed={anilist} onClick={() => onSync(id, !anilist)}>{name}</button>)}
-      </Option>
-    </Group>
-  )
-}
-
-const Group = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section aria-label={title}>
-    <h2>{title}</h2>
-    {children}
-  </section>
-)
-
-const Option = ({ label, help, stacked, children }: { label: string; help?: string; stacked?: boolean; children?: ReactNode }) => (
-  <div className={stacked ? 'option stacked' : 'option'}>
-    <div>{label}{help && <small>{help}</small>}</div>
-    {children && <div className="controls">{children}</div>}
-  </div>
-)
-
-const Switch = ({ label, on, onFlip }: { label: string; on: boolean; onFlip: (on: boolean) => void }) => (
-  <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => onFlip(!on)}><span /></button>
-)
-
-function Choice<Value extends string>({ options, value, onChoose }: { options: Record<Value, string>; value: Value; onChoose: (value: Value) => void }) {
-  return (Object.keys(options) as Value[]).map((each) => <button key={each} className={each === value ? 'solid' : 'soft'} aria-pressed={each === value} onClick={() => onChoose(each)}>{options[each]}</button>)
 }
 
 function Moves<Item>({ name, list, index, onMove }: { name: string; list: Item[]; index: number; onMove: (list: Item[]) => void }) {
