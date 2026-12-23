@@ -7,7 +7,7 @@ import type { NowPlaying, Title } from '../shared/types'
  * The Discord application Serenity shows up as. It isn't a secret: Discord sends it to everyone who sees the status.
  * Leave it empty to turn the feature off.
  */
-export const DISCORD_APP_ID = process.env.SERENITY_DISCORD_APP_ID ?? ''
+export const DISCORD_APP_ID = process.env.SERENITY_DISCORD_APP_ID ?? '1585298974271873116'
 
 const enum Op { Handshake, Frame, Close, Ping, Pong }
 
