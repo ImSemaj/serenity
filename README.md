@@ -2,7 +2,7 @@
 
 A clean Jellyfin desktop client that plays through mpv. Built for one person, one server and Windows first.
 
-**Where it is:** steps 1 to 6 of the build spec. Everything planned for v1 is in, and the v1 release comes next.
+**Where it is:** version 1. Next up, in order: playing the next episode, skipping intros, AniList sync, updates from inside the app, and a Linux build.
 
 ## Run it
 
