@@ -66,6 +66,28 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(updates.filter((update) => update.type === 'ended')).toEqual([{ type: 'ended', problem: undefined }])
   })
 
+  const selected = async (type: string) => ((await mpv.command('get_property', 'track-list')) as { type: string; lang?: string; selected: boolean; external: boolean }[]).find((track) => track.type === type && track.selected)
+
+  it('plays the tracks picked by hand', async () => {
+    await playback.play(jellyfin, episode, anime, 0, { audio: 1, subtitles: null })
+    await until(() => position() >= 0)
+    expect(await selected('audio')).toMatchObject({ lang: 'eng' })
+    expect(await selected('sub')).toBeUndefined()
+
+    updates.length = 0
+    await playback.play(jellyfin, movie, { audio: 'eng', subtitles: 'off' }, 0, { subtitles: 4 }) // The separate file.
+    await until(() => position() >= 1)
+    await vi.waitFor(async () => expect(await selected('sub')).toMatchObject({ external: true }), { timeout: 5000 })
+  })
+
+  it('leaves the choice to mpv when Jellyfin doesn’t list the tracks', async () => {
+    server.state.unknownTracks = true
+    await playback.play(jellyfin, episode, anime, 0)
+    await until(() => position() >= 0)
+    expect(await selected('audio')).toMatchObject({ lang: 'jpn' })
+    expect(await selected('sub')).toMatchObject({ lang: 'eng' })
+  })
+
   it('turns subtitles off when asked', async () => {
     await playback.play(jellyfin, episode, { audio: 'eng', subtitles: 'off' }, 0)
     await until(() => position() >= 0)

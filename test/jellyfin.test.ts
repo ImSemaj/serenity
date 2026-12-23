@@ -98,6 +98,15 @@ describe('details', () => {
     expect(details.episodes).toHaveLength(2)
     expect(details.next?.id).toBe('episode')
   })
+  it('describes a movie and its file', async () => {
+    const client = await signIn(server.url)
+    const { cast, credits, file, library, certificate, genres, score, critics } = await client.details('movie')
+    expect(cast).toEqual([{ id: 'p1', name: 'Ada Reyes', role: 'The rider', photo: 'serenity-art://image/p1/Primary/t1' }])
+    expect(credits).toEqual([{ label: 'Director', names: ['Sam Holt'] }, { label: 'Writer', names: ['Sam Holt'] }, { label: 'Studio', names: ['High Road'] }])
+    expect({ certificate, genres, score, critics, library: library?.name }).toEqual({ certificate: 'PG', genres: ['Western'], score: 7.25, critics: undefined, library: 'Movies' })
+    expect(file?.quality).toBe('1080p, H.264, 3.8 GB')
+    expect((await client.similar('movie')).map((title) => title.name)).toEqual(['Lantern Tide'])
+  })
   it('finds a title’s library, for its languages', async () => {
     const client = await signIn(server.url)
     const [episode] = await client.continueWatching()

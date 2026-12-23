@@ -32,6 +32,7 @@ Every push to `main` builds an installer on GitHub and keeps it for three days. 
 | `src/preload` | The only door between the page and `src/main` |
 | `src/renderer` | The screens |
 | `src/shared/defaults.ts` | Which libraries start with a home row, and their languages |
+| `src/shared/tracks.ts` | Decides which audio and subtitles play |
 | `src/shared/settings.ts` | Every setting, its default and how saved ones are read back |
 | `test` | Tests, a stand-in Jellyfin server and a short sample video |
 

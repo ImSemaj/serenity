@@ -3,6 +3,7 @@ import type { Languages, LibraryInfo } from './types'
 
 export type TopRow = 'watching' | 'recent' | 'pick'
 export type Source = 'recent' | 'unwatched' | 'random'
+export type Background = 'artwork' | 'dark' | 'black'
 export type Size = 'small' | 'medium' | 'large'
 
 export interface LibrarySettings extends LibraryInfo {
@@ -20,13 +21,15 @@ export interface Settings {
   source: Source
   /** 0 keeps the media bar still. */
   rotateSeconds: number
-  matchColors: boolean
+  background: Background
   size: Size
   useMpvConfig: boolean
   discord: boolean
 }
 
 export const SCALES: Record<Size, number> = { small: 0.82, medium: 1, large: 1.2 }
+/** 'artwork' takes a deep shade from the picture instead. */
+export const GROUNDS: Record<Background, string | undefined> = { artwork: undefined, dark: '#0b0c0e', black: '#000000' }
 export const ROTATIONS = [6, 9, 15, 0]
 const TOP_ROWS: TopRow[] = ['watching', 'recent', 'pick']
 const SOURCES: Source[] = ['recent', 'unwatched', 'random']
@@ -35,7 +38,7 @@ const SOURCES: Source[] = ['recent', 'unwatched', 'random']
  * What was saved, with anything missing or damaged replaced by its default.
  * Pass the server's libraries when they're known: new ones are added, and removed ones dropped.
  */
-export function settingsFrom(saved: Partial<Settings> = {}, libraries?: LibraryInfo[]): Settings {
+export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean } = {}, libraries?: LibraryInfo[]): Settings {
   const flag = (value: unknown, usual: boolean) => (typeof value === 'boolean' ? value : usual)
   const topRows = (Array.isArray(saved.topRows) ? saved.topRows : []).filter((row, index, rows) => TOP_ROWS.includes(row?.id) && rows.findIndex((other) => other?.id === row.id) === index)
   return {
@@ -43,7 +46,8 @@ export function settingsFrom(saved: Partial<Settings> = {}, libraries?: LibraryI
     libraries: librariesFrom(Array.isArray(saved.libraries) ? saved.libraries : [], libraries),
     source: SOURCES.includes(saved.source!) ? saved.source! : 'recent',
     rotateSeconds: ROTATIONS.includes(saved.rotateSeconds!) ? saved.rotateSeconds! : DEFAULTS.rotateSeconds,
-    matchColors: flag(saved.matchColors, true),
+    // Before 0.4 this was a switch called matchColors.
+    background: Object.hasOwn(GROUNDS, saved.background ?? '') ? saved.background! : saved.matchColors === false ? 'dark' : 'artwork',
     size: Object.hasOwn(SCALES, saved.size ?? '') ? saved.size! : 'medium',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),

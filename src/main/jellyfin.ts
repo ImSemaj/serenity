@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Settings } from '../shared/settings'
-import type { Details, ErrorCode, Home, LibraryInfo, Page, Title } from '../shared/types'
-import { imagesFor, type ItemImages } from './art'
+import type { Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
+import type { Track } from '../shared/tracks'
+import { artUrl, imagesFor, type ItemImages } from './art'
+import { fileFrom, type SourceDto } from './media-file'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -19,7 +21,8 @@ export interface PlayInfo {
   url: string
   sourceId: string
   playSessionId?: string
-  externalSubtitles: { url: string; title: string; language: string }[]
+  tracks: Track[]
+  externalSubtitles: { index: number; url: string; title: string; language: string }[]
 }
 
 export interface Progress {
@@ -119,18 +122,18 @@ export class Jellyfin {
     const [watching, picks, featured, ...shelves] = await Promise.all([
       this.optional(this.continueWatching()),
       pool({ sortBy: 'Random', isPlayed: 'false', limit: '12' }).then(shuffle),
-      source === 'random' ? pool({ sortBy: 'Random', limit: '20' }).then(shuffle)
-      : source === 'unwatched' ? pool({ sortBy: 'DateCreated', sortOrder: 'Descending', isPlayed: 'false', limit: '20' }).then(newestFirst)
+      source === 'random' ? pool({ sortBy: 'Random', limit: '40' }).then(shuffle)
+      : source === 'unwatched' ? pool({ sortBy: 'DateCreated', sortOrder: 'Descending', isPlayed: 'false', limit: '40' }).then(newestFirst)
       : [],
       ...libraries.map(async ({ id, name }) => ({ id, name, titles: await this.optional(this.newest(id)) })),
     ])
-    const recent = newestFirst(shelves.filter(({ id }) => used.some((library) => library.id === id)).flatMap((shelf) => shelf.titles)).slice(0, 20)
+    const newest = newestFirst(shelves.filter(({ id }) => used.some((library) => library.id === id)).flatMap((shelf) => shelf.titles))
     const hasBackdrop = (title: Title) => title.images.backdrop
     const chosen = featured.filter(hasBackdrop)
     return {
-      featured: (chosen.length ? chosen : recent.filter(hasBackdrop)).slice(0, 5),
+      featured: (chosen.length ? chosen : newest.filter(hasBackdrop)).slice(0, 15),
       watching,
-      recent,
+      recent: newest.slice(0, 20),
       picks: picks.filter(hasBackdrop).slice(0, 12),
       shelves,
     }
@@ -174,10 +177,49 @@ export class Jellyfin {
   }
 
   async details(id: string): Promise<Details> {
-    const title = toTitle(await this.json<ItemDto>(`/Items/${encodeURIComponent(id)}?userId=${this.session.userId}`))
-    if (title.kind !== 'Series') return { title, episodes: [], next: title }
-    const episodes = await this.titles(`/Shows/${encodeURIComponent(id)}/Episodes`, { isMissing: 'false' })
-    return { title, episodes, next: upNext(episodes) }
+    const item = await this.item(id)
+    const title = toTitle(item)
+    const [episodes, library] = await Promise.all([
+      title.kind === 'Series' ? this.titles(`/Shows/${encodeURIComponent(id)}/Episodes`, { isMissing: 'false' }) : [],
+      this.libraryOf(title).catch(() => undefined),
+    ])
+    const next = title.kind === 'Series' ? upNext(episodes) : title
+    const source = next && (next.id === title.id ? item : await this.item(next.id).catch(() => undefined))?.MediaSources?.[0]
+    const people = item.People ?? []
+    const credit = (label: string, names: (string | undefined)[]) => ({ label, names: [...new Set(names)].filter((name) => name !== undefined).slice(0, 4) })
+    return {
+      title,
+      episodes,
+      next,
+      file: source && fileFrom(source),
+      library,
+      certificate: item.OfficialRating ?? '',
+      genres: item.Genres ?? [],
+      score: item.CommunityRating,
+      critics: item.CriticRating,
+      cast: people.filter(({ Type }) => Type === 'Actor').slice(0, 24).map((person): Person => ({
+        id: person.Id,
+        name: person.Name,
+        role: person.Role ?? '',
+        photo: person.PrimaryImageTag && artUrl(person.Id, 'Primary', person.PrimaryImageTag),
+      })),
+      credits: [
+        credit('Created by', people.filter(({ Type }) => Type === 'Creator').map(({ Name }) => Name)),
+        credit('Director', people.filter(({ Type }) => Type === 'Director').map(({ Name }) => Name)),
+        credit('Writer', people.filter(({ Type }) => Type === 'Writer').map(({ Name }) => Name)),
+        credit('Studio', (item.Studios ?? []).map(({ Name }) => Name)),
+      ].filter(({ names }) => names.length > 0),
+    }
+  }
+
+  /** Titles in your own library that Jellyfin thinks are alike. */
+  async similar(id: string): Promise<Title[]> {
+    const titles = await this.titles(`/Items/${encodeURIComponent(id)}/Similar`, { limit: '20' })
+    return titles.filter(({ kind }) => kind !== 'Episode')
+  }
+
+  private item(id: string) {
+    return this.json<FullItemDto>(`/Items/${encodeURIComponent(id)}?userId=${this.session.userId}`)
   }
 
   async setWatched(id: string, watched: boolean) {
@@ -213,11 +255,13 @@ export class Jellyfin {
       url: `${server}/Videos/${encodeURIComponent(itemId)}/stream?${query}`,
       sourceId: source.Id,
       playSessionId: info.PlaySessionId,
+      tracks: fileFrom(source).tracks,
       externalSubtitles: (source.MediaStreams ?? [])
         .filter((stream) => stream.Type === 'Subtitle' && stream.IsExternal)
         .map((stream) => ({
+          index: stream.Index,
           url: `${server}/Videos/${encodeURIComponent(itemId)}/${encodeURIComponent(source.Id)}/Subtitles/${stream.Index}/0/Stream.${subtitleExtension(stream.Codec)}`,
-          title: stream.DisplayTitle ?? '',
+          title: stream.DisplayTitle ?? stream.Title ?? '',
           language: stream.Language ?? '',
         })),
     }
@@ -315,12 +359,19 @@ interface ItemDto extends ItemImages {
   UserData?: { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string }
 }
 
+interface FullItemDto extends ItemDto {
+  OfficialRating?: string
+  CommunityRating?: number
+  CriticRating?: number
+  Genres?: string[]
+  Studios?: { Name?: string }[]
+  People?: { Id: string; Name: string; Role?: string; Type?: string; PrimaryImageTag?: string }[]
+  MediaSources?: SourceDto[]
+}
+
 interface PlaybackInfoDto {
   PlaySessionId?: string
-  MediaSources?: {
-    Id: string
-    MediaStreams?: { Type: string; Index: number; Codec?: string; Language?: string; DisplayTitle?: string; IsExternal?: boolean }[]
-  }[]
+  MediaSources?: SourceDto[]
 }
 
 const toTitle = (item: ItemDto): Title => ({

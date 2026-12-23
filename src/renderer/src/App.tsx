@@ -134,7 +134,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     () => ({
       open: (title) => go({ at: 'details', id: title.kind === 'Episode' ? (title.showId ?? title.id) : title.id, title }),
       openLibrary: (library) => go({ at: 'library', library }),
-      play: async (title, fromStart = false) => {
+      play: async (title, fromStart = false, picks) => {
         setNotice(undefined)
         let next: Title | undefined = title
         if (title.kind === 'Series') {
@@ -143,7 +143,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
           next = show.value.next
           if (!next) return setNotice({ text: `${title.name} has no episodes yet.` })
         }
-        const result = await window.serenity.play(next, fromStart)
+        const result = await window.serenity.play(next, fromStart, picks)
         if (!result.ok) fail(result)
       },
       changed: () => setVersion((version) => version + 1),

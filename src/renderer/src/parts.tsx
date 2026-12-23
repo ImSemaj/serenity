@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { SCALES } from '../../shared/settings'
+import { GROUNDS, SCALES } from '../../shared/settings'
 import type { Title } from '../../shared/types'
 import { useApp } from './context'
 
@@ -9,6 +9,8 @@ const PATHS = {
   left: <path d="m15 4-8 8 8 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
   up: <path d="m4 15 8-8 8 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
   down: <path d="m4 9 8 8 8-8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />,
+  star: <path d="m12 2.6 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5L2.5 9.5l6.6-.9z" fill="currentColor" />,
+  alert: <path d="M12 3 2 20.5h20zM12 10v4.5M12 17.3v.2" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
   gear: (
     <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="12" r="3.1" />
@@ -145,16 +147,16 @@ export function Row({ heading, label = String(heading), action, children, classN
 
 /** Tints the whole window with a deep shade of this picture. */
 export function useShade(image?: string) {
-  const { matchColors } = useApp().settings
+  const ground = GROUNDS[useApp().settings.background]
   useEffect(() => {
-    if (!matchColors) return document.documentElement.style.setProperty('--ground', '#14181d')
+    if (ground) return document.documentElement.style.setProperty('--ground', ground)
     if (!image) return
     let current = true
     void window.serenity.shade(image).then((result) => {
       if (current && result.ok && result.value) document.documentElement.style.setProperty('--ground', result.value)
     })
     return () => void (current = false)
-  }, [image, matchColors])
+  }, [image, ground])
 }
 
 export const place = (title: Title) => (title.season !== undefined && title.episode !== undefined ? `S${title.season} E${title.episode}` : 'Special')

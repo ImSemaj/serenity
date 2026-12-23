@@ -1,4 +1,5 @@
 import type { Settings } from './settings'
+import type { MediaFile, TrackPicks } from './tracks'
 
 export interface Account {
   server: string
@@ -55,6 +56,26 @@ export interface Details {
   episodes: Title[]
   /** What the main button plays: the movie, or the episode you're up to. */
   next?: Title
+  /** What's in the file the main button plays. */
+  file?: MediaFile
+  /** Decides which languages it plays in. */
+  library?: LibraryInfo
+  /** Such as "PG-13". */
+  certificate: string
+  genres: string[]
+  /** Out of 10. */
+  score?: number
+  /** Out of 100. */
+  critics?: number
+  cast: Person[]
+  credits: { label: string; names: string[] }[]
+}
+
+export interface Person {
+  id: string
+  name: string
+  role: string
+  photo?: string
 }
 
 export interface Page {
@@ -99,10 +120,11 @@ export interface SerenityApi {
   browse(libraryId: string | undefined, start: number): Promise<Result<Page>>
   search(term: string): Promise<Result<Title[]>>
   details(id: string): Promise<Result<Details>>
+  similar(id: string): Promise<Result<Title[]>>
   setWatched(id: string, watched: boolean): Promise<Result<null>>
   /** A deep shade taken from a picture, or null to use the default. */
   shade(image: string): Promise<Result<string | null>>
-  play(title: Title, fromStart: boolean): Promise<Result<null>>
+  play(title: Title, fromStart: boolean, picks?: TrackPicks): Promise<Result<null>>
   stop(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void

@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { Details, Title } from '../../../shared/types'
+import { chooseTracks, type MediaFile, speaks, type TrackPicks } from '../../../shared/tracks'
+import type { Details, Languages, Person, Title } from '../../../shared/types'
 import { useApp } from '../context'
-import { Art, Icon, Logo, minutes, place, Row, useShade } from '../parts'
+import { Art, Icon, Logo, minutes, place, Poster, Row, useShade } from '../parts'
 
 export function DetailsPage({ id, preview, onBack }: { id: string; preview: Title; onBack: () => void }) {
-  const { play, changed, fail, version } = useApp()
+  const { play, changed, fail, version, settings } = useApp()
   const [details, setDetails] = useState<Details>()
   const [season, setSeason] = useState<number>()
   /** A show takes a second click, because marking every episode loses your place in it. */
   const [asking, setAsking] = useState(false)
+  const [picks, setPicks] = useState<TrackPicks>({})
+  const [similar, setSimilar] = useState<Title[]>([])
 
   useEffect(() => {
     let current = true
@@ -21,10 +24,20 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
     return () => void (current = false)
   }, [id, version, fail])
 
+  useEffect(() => {
+    let current = true
+    // An extra, so the page is fine without it.
+    void window.serenity.similar(id).then((result) => current && result.ok && setSimilar(result.value))
+    return () => void (current = false)
+  }, [id])
+
   // The clicked card already knows most of this, so the page never flashes empty.
   const title = details?.title ?? preview
   useShade(title.images.backdrop ?? title.images.poster)
   const next = details?.next
+  // Picks belong to one file, so they go when the next episode comes up.
+  useEffect(() => setPicks({}), [next?.id])
+  const languages = settings.libraries.find((library) => library.id === details?.library?.id || library.name === details?.library?.name)?.languages
   const seasons = [...new Set(details?.episodes.map((episode) => episode.season ?? 0))].sort((a, b) => (a || 999) - (b || 999))
   const episodes = details?.episodes.filter((episode) => (episode.season ?? 0) === season) ?? []
 
@@ -44,19 +57,30 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
         <div className="shade-down" />
         <div className="hero">
           <Logo title={title} />
-          <p className="facts">{[title.year, title.kind === 'Movie' && title.runtimeMs > 0 && minutes(title.runtimeMs), title.kind === 'Series' && seasons.filter(Boolean).length > 0 && count(seasons.filter(Boolean).length, 'season')].filter(Boolean).join(', ') || '\u00a0'}</p>
+          <p className="facts">
+            {[
+              title.year,
+              details?.certificate,
+              title.kind === 'Movie' && title.runtimeMs > 0 && minutes(title.runtimeMs),
+              title.kind === 'Series' && seasons.filter(Boolean).length > 0 && count(seasons.filter(Boolean).length, 'season'),
+              ...(details?.genres.slice(0, 3) ?? []),
+            ].filter(Boolean).join(', ') || '\u00a0'}
+            {details?.score !== undefined && <span className="score" title="Audience score out of 10"><Icon name="star" size={18} />{details.score.toFixed(1)}</span>}
+            {details?.critics !== undefined && <span className="score">{Math.round(details.critics)}% from critics</span>}
+          </p>
           {title.kind !== 'Episode' && title.overview && <p className="overview long">{title.overview}</p>}
           <div className="buttons">
             {next && (
-              <button className="solid big" onClick={() => play(next)}>
+              <button className="solid big" onClick={() => play(next, false, picks)}>
                 <Icon name="play" />
                 {next.resumeMs ? 'Resume' : 'Play'}{next.kind === 'Episode' && ` ${place(next)}`}
               </button>
             )}
-            {next && next.resumeMs > 0 && <button className="soft big" onClick={() => play(next, true)}>Start over</button>}
+            {next && next.resumeMs > 0 && <button className="soft big" onClick={() => play(next, true, picks)}>Start over</button>}
             {details && <button className="soft big" aria-pressed={title.watched} onClick={() => void setWatched(!title.watched)} onBlur={() => setAsking(false)}>{asking ? `Mark every episode ${title.watched ? 'unwatched' : 'watched'}?` : title.watched ? 'Watched' : 'Mark watched'}</button>}
             <button className="soft big" onClick={onBack}>Back</button>
           </div>
+          {details?.file && <Tracks file={details.file} languages={languages ?? { audio: '', subtitles: 'eng' }} picks={picks} onPick={(pick) => setPicks({ ...picks, ...pick })} />}
         </div>
       </section>
 
@@ -81,9 +105,61 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
           {episodes.map((episode) => <EpisodeCard key={episode.id} episode={episode} />)}
         </Row>
       )}
+      {details && details.cast.length > 0 && <Row heading="Cast" className="cast">{details.cast.map((person, index) => <CastMember key={`${person.id} ${index}`} person={person} />)}</Row>}
+      {similar.length > 0 && <Row heading="More like this" className="library">{similar.map((each) => <Poster key={each.id} title={each} />)}</Row>}
+      {details && details.credits.length > 0 && (
+        <dl className="credits">
+          {details.credits.map(({ label, names }) => <div key={label}><dt>{label}</dt><dd>{names.join(', ')}</dd></div>)}
+        </dl>
+      )}
     </main>
   )
 }
+
+/** What's in the file, and what will play. The choices last until you leave the page. */
+function Tracks({ file, languages, picks, onPick }: { file: MediaFile; languages: Languages; picks: TrackPicks; onPick: (pick: TrackPicks) => void }) {
+  const chosen = chooseTracks(file.tracks, languages, picks)
+  const audio = file.tracks.filter((track) => track.kind === 'audio')
+  const subtitles = file.tracks.filter((track) => track.kind === 'subtitles')
+  const missing = [
+    languages.audio && audio.some((track) => track.language) && !audio.some((track) => speaks(track, languages.audio)) && `${NAMES[languages.audio]} audio`,
+    languages.subtitles !== 'off' && !chosen.subtitles && picks.subtitles === undefined && `${NAMES[languages.subtitles]} subtitles`,
+  ].filter(Boolean)
+  return (
+    <div className="tracks">
+      {missing.length > 0 && <p className="missing"><Icon name="alert" />This file has no {missing.join(' or ')}.</p>}
+      <div className="track-line">
+        {audio.length > 1 ? (
+          <select aria-label="Audio" value={chosen.audio?.index} onChange={(event) => onPick({ audio: Number(event.target.value) })}>
+            {audio.map((track) => <option key={track.index} value={track.index}>{track.label}</option>)}
+          </select>
+        ) : (
+          <span className="only">{audio[0]?.label ?? 'No audio'}</span>
+        )}
+        {subtitles.length > 0 ? (
+          <select aria-label="Subtitles" value={chosen.subtitles?.index ?? 'off'} onChange={(event) => onPick({ subtitles: event.target.value === 'off' ? null : Number(event.target.value) })}>
+            <option value="off">No subtitles</option>
+            {subtitles.map((track) => <option key={track.index} value={track.index}>{track.label}</option>)}
+          </select>
+        ) : (
+          missing.length === 0 && <span className="only">No subtitles in this file</span>
+        )}
+        {file.quality && <span className="only">{file.quality}</span>}
+      </div>
+    </div>
+  )
+}
+
+const CastMember = ({ person: { name, role, photo } }: { person: Person }) => (
+  <div className="person">
+    <span className="photo">
+      <span aria-hidden="true">{name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span>
+      <Art src={photo} width={190} />
+    </span>
+    <strong>{name}</strong>
+    <span>{role}</span>
+  </div>
+)
 
 function EpisodeCard({ episode }: { episode: Title }) {
   const { play } = useApp()
@@ -103,5 +179,6 @@ function EpisodeCard({ episode }: { episode: Title }) {
   )
 }
 
+const NAMES: Record<string, string> = { eng: 'English', fre: 'French', jpn: 'Japanese', kor: 'Korean' }
 const seasonName = (season = 0) => (season ? `Season ${season}` : 'Specials')
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`

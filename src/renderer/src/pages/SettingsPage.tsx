@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { ROTATIONS, SCALES, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
+import { ROTATIONS, SCALES, type Background, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
 import type { Account, Home } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, useShade, widePicture } from '../parts'
@@ -7,6 +7,7 @@ import { ROW_NAMES, shownShelves, topTitles } from './HomePage'
 
 const TABS = ['Home', 'Appearance', 'Playback', 'Accounts', 'App'] as const
 const SOURCES: Record<Source, string> = { recent: 'Recently added', unwatched: 'Unwatched', random: 'Random' }
+const BACKGROUNDS: Record<Background, string> = { artwork: 'Match the artwork', dark: 'Dark', black: 'OLED black' }
 const SIZES: Record<Size, string> = { small: 'Small', medium: 'Medium', large: 'Large' }
 const LANGUAGES = { eng: 'English', fre: 'French', jpn: 'Japanese', kor: 'Korean' }
 const SHORTCUTS = [['Search', 'Ctrl', 'F'], ['Settings', 'Ctrl', ','], ['Fullscreen', 'F11'], ['Go back', 'Esc']] as const
@@ -103,9 +104,7 @@ export function SettingsPage({ account, home, onChange, onSignOut }: Props) {
           {tab === 'Appearance' && (
             <div>
               <Group title="Color">
-                <Option label="Match colors to the artwork" help="The window takes a dark shade from the media bar. Off keeps it plain dark grey.">
-                  <Switch label="Match colors to the artwork" on={settings.matchColors} onFlip={(matchColors) => onChange({ matchColors })} />
-                </Option>
+                <Option label="Background" help="Matching takes a deep shade from the picture on screen."><Choice options={BACKGROUNDS} value={settings.background} onChoose={(background) => onChange({ background })} /></Option>
               </Group>
               <Group title="Size">
                 <Option label="Posters and cards"><Choice options={SIZES} value={settings.size} onChoose={(size) => onChange({ size })} /></Option>

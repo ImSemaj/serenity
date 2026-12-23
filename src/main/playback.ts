@@ -1,3 +1,4 @@
+import { chooseTracks, CODES, type Track, type TrackPicks } from '../shared/tracks'
 import type { Languages, PlaybackUpdate, Title } from '../shared/types'
 import type { Jellyfin, PlayInfo, Progress } from './jellyfin'
 import type { Mpv, MpvEvent } from './mpv'
@@ -5,6 +6,8 @@ import type { Mpv, MpvEvent } from './mpv'
 interface Current {
   title: Title
   info: PlayInfo
+  /** What to play from the file, when Jellyfin knows what's in it. */
+  chosen?: { audio?: Track; subtitles?: Track }
   jellyfin: Jellyfin
   /** mpv's number for this file, so late events from the previous one are ignored. */
   entry?: number
@@ -15,9 +18,6 @@ interface Current {
   /** Reports go out one at a time, so Jellyfin never sees them out of order. */
   queue: Promise<unknown>
 }
-
-/** Files name the same language in different ways. */
-const CODES: Record<string, string[]> = { eng: ['eng', 'en'], fre: ['fre', 'fra', 'fr'], jpn: ['jpn', 'ja'], kor: ['kor', 'ko'] }
 
 export const PROGRESS_EVERY_MS = 10_000
 
@@ -39,9 +39,11 @@ export class Playback {
     mpv.on('exit', ({ crashed }) => void this.finish(crashed ? 'mpv closed unexpectedly.' : undefined))
   }
 
-  play(jellyfin: Jellyfin, title: Title, languages: Languages, startMs: number): Promise<void> {
+  play(jellyfin: Jellyfin, title: Title, languages: Languages, startMs: number, picks?: TrackPicks): Promise<void> {
     return this.inTurn(async () => {
       const info = await jellyfin.playInfo(title.id)
+      const { tracks } = info
+      const chosen = tracks.some((track) => track.kind === 'audio') ? chooseTracks(tracks, languages, picks) : undefined
       await this.finish()
       await this.mpv.ensure()
 
@@ -51,12 +53,12 @@ export class Playback {
       await this.mpv.set('force-media-title', titleText(title))
       await this.mpv.set('alang', CODES[languages.audio] ?? [])
       await this.mpv.set('slang', CODES[languages.subtitles] ?? [])
-      await this.mpv.set('aid', 'auto')
-      await this.mpv.set('sid', languages.subtitles === 'off' ? 'no' : 'auto')
+      await this.mpv.set('aid', trackNumber(tracks, chosen?.audio) ?? 'auto')
+      await this.mpv.set('sid', chosen ? (trackNumber(tracks, chosen.subtitles) ?? 'no') : languages.subtitles === 'off' ? 'no' : 'auto')
       await this.mpv.set('pause', false)
 
       const current: Current = {
-        title, info, jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        title, info, chosen, jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
       }
       this.current = current
       const reply = (await this.mpv.command('loadfile', info.url, 'replace')) as { playlist_entry_id?: number } | null
@@ -109,9 +111,11 @@ export class Playback {
     this.report(current, 'reportStart')
     for (const subtitle of current.info.externalSubtitles) {
       this.mpv
-        .command('sub-add', subtitle.url, 'auto', subtitle.title, subtitle.language)
+        .command('sub-add', subtitle.url, subtitle.index === current.chosen?.subtitles?.index ? 'select' : 'auto', subtitle.title, subtitle.language)
         .catch(() => this.notify({ type: 'warning', message: `Couldn’t load the ${subtitle.title || 'separate'} subtitles.` }))
     }
+    // Never silent because a file's tracks weren't what Jellyfin said.
+    if (current.chosen) void this.mpv.command('get_property', 'aid').then((aid) => aid === false && this.mpv.set('aid', 'auto')).catch(() => {})
     this.timer = setInterval(() => this.sendProgress(), this.progressEveryMs)
     this.showNow(current)
   }
@@ -185,6 +189,12 @@ export class Playback {
   private showNow({ title, positionMs, durationMs, paused }: Current) {
     this.notify({ type: 'playing', now: { item: title, title: titleText(title), positionMs, durationMs, paused } })
   }
+}
+
+/** mpv counts each kind of track in the file from 1. Separate subtitle files aren't in it. */
+function trackNumber(tracks: Track[], track?: Track): number | undefined {
+  if (!track || track.external) return undefined
+  return tracks.filter(({ kind, external }) => kind === track.kind && !external).indexOf(track) + 1
 }
 
 export function titleText(title: Title): string {

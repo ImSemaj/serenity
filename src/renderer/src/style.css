@@ -1,6 +1,6 @@
 @import '@fontsource-variable/albert-sans';
 
-@property --ground { syntax: '<color>'; inherits: true; initial-value: #0f222d; }
+@property --ground { syntax: '<color>'; inherits: true; initial-value: #0b0c0e; }
 
 :root {
   color-scheme: dark;
@@ -88,8 +88,8 @@ input::placeholder { color: rgb(255 255 255 / .75); }
 .facts { color: rgb(255 255 255 / .86); padding-left: 6px; }
 p.facts { padding: 0; }
 .dots { position: absolute; right: var(--edge); bottom: clamp(28px, 2.4vw, 84px); display: flex; }
-.dots button { height: 44px; padding: 0 5px; }
-.dots span { display: block; width: 18px; height: 5px; border-radius: 3px; background: #fff; opacity: .5; transition: width .4s, opacity .4s; }
+.dots button { height: 44px; padding: 0 4px; }
+.dots span { display: block; width: 10px; height: 5px; border-radius: 3px; background: #fff; opacity: .5; transition: width .4s, opacity .4s; }
 .dots [aria-current] span { width: 44px; opacity: 1; }
 .no-media-bar { height: 80px; }
 
@@ -120,7 +120,26 @@ p.facts { padding: 0; }
 /* Details */
 .details .media-bar { height: auto; min-height: clamp(560px, 26vw, 900px); display: flex; align-items: flex-end; }
 .details .hero { position: relative; left: 0; bottom: 0; width: min(100%, 1240px); padding: 100px var(--edge) 34px; }
-.details .media-bar + .row { padding: 6px 0 clamp(28px, 2vw, 70px); }
+.details .media-bar + .episodes { padding: 6px 0 clamp(8px, .6vw, 20px); }
+.tracks { display: grid; gap: 10px; justify-items: start; }
+.track-line { display: flex; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 2 * var(--edge) - 14px); align-items: center; gap: 10px 20px; }
+.track-line select { max-width: min(100%, 24em); text-overflow: ellipsis; background-color: rgb(255 255 255 / .16); }
+.only { color: rgb(255 255 255 / .86); }
+.missing { display: flex; align-items: center; gap: 10px; font-weight: 600; color: #ffd27a; }
+.score { display: inline-flex; align-items: center; gap: 6px; margin-left: 1.2em; }
+.details .facts { display: flex; flex-wrap: wrap; align-items: center; }
+.details .row:not(.episodes) { padding-top: clamp(14px, .9vw, 30px); }
+.cast { --person: calc(var(--size) * clamp(104px, 6.4vw, 220px)); }
+/* The photos line up with everything above, not the names. */
+.cast .strip { padding-left: calc(var(--edge) - var(--person) * .09); }
+.person { flex: none; scroll-snap-align: start; width: var(--person); text-align: center; line-height: 1.3; }
+.person > strong, .person > span:last-child { display: block; overflow-wrap: anywhere; }
+.person > span:last-child { color: rgb(255 255 255 / .78); font-size: .92em; }
+.photo { position: relative; display: grid; place-items: center; width: 82%; margin: 0 auto 10px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: rgb(255 255 255 / .1); font-size: 1.4em; font-weight: 600; color: rgb(255 255 255 / .6); }
+.photo .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.credits { display: flex; flex-wrap: wrap; gap: 18px clamp(32px, 4vw, 130px); margin: 0; padding: clamp(24px, 2vw, 64px) var(--edge) clamp(48px, 4vw, 130px); }
+.credits dt { color: rgb(255 255 255 / .78); font-size: .92em; }
+.credits dd { margin: 2px 0 0; font-weight: 500; max-width: 34ch; }
 .episodes .row-head { align-items: flex-start; }
 .episodes .chips { flex: 1; margin: 0; }
 .episodes .wide { width: calc(var(--size) * clamp(230px, 15.2vw, 523px)); }

@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session as electronSession } from 'electron'
-import { type Settings, settingsFrom } from '../shared/settings'
+import { GROUNDS, type Settings, settingsFrom } from '../shared/settings'
+import type { TrackPicks } from '../shared/tracks'
 import type { Account, PlaybackUpdate, Result, Title } from '../shared/types'
 import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
@@ -93,6 +94,7 @@ handle('libraries', () => signedIn().libraries())
 handle('browse', (libraryId: string | undefined, start: number) => signedIn().browse(libraryId, start))
 handle('search', (term: string) => signedIn().search(term))
 handle('details', (id: string) => signedIn().details(id))
+handle('similar', (id: string) => signedIn().similar(id))
 handle('set-watched', async (id: string, watched: boolean) => {
   await signedIn().setWatched(id, watched)
   return null
@@ -121,12 +123,12 @@ async function locateMpv(): Promise<string> {
   return mpvPath
 }
 
-handle('play', async (title: Title, fromStart: boolean) => {
+handle('play', async (title: Title, fromStart: boolean, picks?: TrackPicks) => {
   const client = signedIn()
   if (!(await locateMpv())) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
   const library = await client.libraryOf(title).catch(() => undefined)
   const languages = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
-  await playback.play(client, title, languages, fromStart ? 0 : title.resumeMs)
+  await playback.play(client, title, languages, fromStart ? 0 : title.resumeMs, picks)
   return null
 })
 
@@ -160,7 +162,7 @@ function createWindow() {
     ...(onScreen && bounds),
     minWidth: 720,
     minHeight: 540,
-    backgroundColor: '#0f222d',
+    backgroundColor: GROUNDS[settingsFrom(store.settings).background] ?? GROUNDS.dark,
     autoHideMenuBar: true,
     show: false,
     // The artwork runs to the top edge, with Windows' own buttons on top of it.

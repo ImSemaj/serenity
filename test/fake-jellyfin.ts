@@ -28,11 +28,18 @@ const VIEWS = [
   { Id: 'lib-anime', Name: 'Anime', CollectionType: 'tvshows' },
   { Id: 'lib-hidden', Name: 'Home Videos', CollectionType: 'homevideos' },
 ]
+/** What is really in media/clip.mkv. */
+export const CLIP_STREAMS = [
+  { Type: 'Video', Index: 0, Codec: 'h264', Width: 1920, Height: 804 },
+  { Type: 'Audio', Index: 1, Codec: 'aac', Language: 'eng', Channels: 1, IsDefault: true },
+  { Type: 'Audio', Index: 2, Codec: 'aac', Language: 'jpn', Channels: 1 },
+  { Type: 'Subtitle', Index: 3, Codec: 'ass', Language: 'eng' },
+]
 const day = (number: number) => `2026-12-${String(number).padStart(2, '0')}T00:00:00Z`
 const ITEMS: FakeItem[] = [
   { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
   { Id: 'episode-8', Type: 'Episode', Name: 'What it carried', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 8, RunTimeTicks: 300_000_000, UserData: { Played: false } },
-  { Id: 'movie', Type: 'Movie', Name: 'Harrow Pass', library: 'lib-movies', ProductionYear: 2024, DateCreated: day(3), RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 0, Played: false }, BackdropImageTags: ['b1'], ImageTags: { Primary: 'p1' } },
+  { Id: 'movie', Type: 'Movie', Name: 'Harrow Pass', library: 'lib-movies', OfficialRating: 'PG', Genres: ['Western'], CommunityRating: 7.25, Studios: [{ Name: 'High Road' }], People: [{ Id: 'p1', Name: 'Ada Reyes', Role: 'The rider', Type: 'Actor', PrimaryImageTag: 't1' }, { Id: 'p2', Name: 'Sam Holt', Type: 'Director' }, { Id: 'p2', Name: 'Sam Holt', Type: 'Writer' }], MediaSources: [{ Id: 'source', Size: 3_800_000_000, MediaStreams: CLIP_STREAMS }], ProductionYear: 2024, DateCreated: day(3), RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 0, Played: false }, BackdropImageTags: ['b1'], ImageTags: { Primary: 'p1' } },
   { Id: 'lantern', Type: 'Series', Name: 'Lantern Tide', library: 'lib-anime', ProductionYear: 2026, DateCreated: day(1), DateLastMediaAdded: day(9), UserData: { Played: false }, BackdropImageTags: ['b2'], ImageTags: { Primary: 'p2', Logo: 'l2' } },
 ]
 
@@ -40,7 +47,7 @@ const ITEMS: FakeItem[] = [
 export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { items?: FakeItem[]; views?: typeof VIEWS; art?: (id: string, type: string) => string } = {}) {
   const reports: Report[] = []
   const requests: string[] = []
-  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[] }
+  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[], unknownTracks: false }
   let cut = false
 
   const played = (item: FakeItem) => (item.UserData ?? {}) as { Played?: boolean; LastPlayedDate?: string }
@@ -100,11 +107,13 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
       if (item) item.UserData = { Played: request.method === 'POST' }
       return json({})
     }
+    if (/^\/Items\/[^/]+\/Similar$/.test(path)) return json({ Items: items.filter((item) => item.Type !== 'Episode' && !path.includes(`/${item.Id}/`)).slice(0, 12) })
     const single = items.find((item) => path === `/Items/${item.Id}`)
     if (single) return json(single)
     if (path.endsWith('/PlaybackInfo')) {
       const external = path.includes('movie') ? [{ Type: 'Subtitle', Index: 4, Codec: 'subrip', IsExternal: true, Language: 'eng', DisplayTitle: 'English' }] : []
-      return json({ PlaySessionId: 'session', MediaSources: [{ Id: 'source', MediaStreams: external }] })
+      const inside = state.unknownTracks ? [] : CLIP_STREAMS
+      return json({ PlaySessionId: 'session', MediaSources: [{ Id: 'source', MediaStreams: [...inside, ...external] }] })
     }
     if (path === '/Items/lantern/RemoteImages') return json({ Images: [{ Url: 'https://image.example.org/lantern.jpg' }] })
     if (path.endsWith('/RemoteImages')) return json({ Images: [{ Url: `http://${request.headers.host}/private.jpg` }] })

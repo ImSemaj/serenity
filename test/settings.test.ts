@@ -10,7 +10,7 @@ it('starts with the agreed defaults', () => {
   expect(shown(settings)).toEqual(['Movies', 'TV Shows', 'Anime', 'Anime Movies'])
   expect(settings.libraries.map(({ name }) => name).slice(4)).toEqual(['Film Francais', 'Japan Movies', 'Korean Movies', 'Korean TV Shows', 'Series Francaises'])
   expect(settings.libraries.every((library) => library.used)).toBe(true)
-  expect(settings).toMatchObject({ source: 'recent', rotateSeconds: 9, matchColors: true, size: 'medium', useMpvConfig: true, discord: true })
+  expect(settings).toMatchObject({ source: 'recent', rotateSeconds: 9, background: 'artwork', size: 'medium', useMpvConfig: true, discord: true })
   expect(settings.topRows).toEqual(['watching', 'recent', 'pick'].map((id) => ({ id, shown: true })))
 })
 
@@ -20,7 +20,7 @@ it('comes back exactly as it was saved', () => {
     ...first,
     topRows: [first.topRows[2]!, { ...first.topRows[0]!, shown: false }, first.topRows[1]!],
     libraries: first.libraries.toReversed().map((library, index) => ({ ...library, shown: index % 2 === 0, used: index > 2, languages: { audio: 'kor', subtitles: 'off' } })),
-    source: 'random', rotateSeconds: 0, matchColors: false, size: 'large', useMpvConfig: false, discord: false,
+    source: 'random', rotateSeconds: 0, background: 'black', size: 'large', useMpvConfig: false, discord: false,
   }
   const saved = JSON.parse(JSON.stringify(settingsFrom(changed)))
   expect(settingsFrom(saved, server)).toEqual(changed)
@@ -41,6 +41,12 @@ it('keeps up with the server’s libraries', () => {
     ['id Documentaries', 'Documentaries', false],
   ])
   expect(now.libraries[1]!.languages.audio).toBe('jpn')
+})
+
+it('carries over the old color switch', () => {
+  expect(settingsFrom({ matchColors: false }).background).toBe('dark')
+  expect(settingsFrom({ matchColors: true }).background).toBe('artwork')
+  expect(settingsFrom({ matchColors: false, background: 'black' }).background).toBe('black')
 })
 
 it('survives a damaged file', () => {
