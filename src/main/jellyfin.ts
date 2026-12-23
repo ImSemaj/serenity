@@ -4,6 +4,7 @@ import type { Settings, SortBy } from '../shared/settings'
 import type { Browse, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
 import type { Track } from '../shared/tracks'
 import { artUrl, imagesFor, type ItemImages } from './art'
+import { nextEpisode, type Segment } from './follow'
 import { fileFrom, type SourceDto } from './media-file'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -200,7 +201,7 @@ export class Jellyfin {
     const item = await this.item(id)
     const title = toTitle(item)
     const [episodes, library] = await Promise.all([
-      title.kind === 'Series' ? this.titles(`/Shows/${encodeURIComponent(id)}/Episodes`, { isMissing: 'false' }) : [],
+      title.kind === 'Series' ? this.episodes(id) : [],
       this.libraryOf(title).catch(() => undefined),
     ])
     const next = title.kind === 'Series' ? upNext(episodes) : title
@@ -244,6 +245,22 @@ export class Jellyfin {
 
   private item(id: string) {
     return this.json<FullItemDto>(`/Items/${encodeURIComponent(id)}?userId=${this.session.userId}`)
+  }
+
+  async episodeAfter(title: Title): Promise<Title | undefined> {
+    if (title.kind !== 'Episode' || !title.showId) return undefined
+    return nextEpisode(await this.episodes(title.showId), title)
+  }
+
+  private episodes(showId: string) {
+    return this.titles(`/Shows/${encodeURIComponent(showId)}/Episodes`, { isMissing: 'false' })
+  }
+
+  /** Where the intro, recap and credits are. The Intro Skipper plugin finds them. */
+  async segments(id: string): Promise<Segment[]> {
+    const { Items } = await this.json<{ Items?: { Type: string; StartTicks: number; EndTicks: number }[] }>(`/MediaSegments/${encodeURIComponent(id)}`)
+    const kinds: Record<string, Segment['kind']> = { Intro: 'intro', Recap: 'recap', Outro: 'credits' }
+    return (Items ?? []).flatMap(({ Type, StartTicks, EndTicks }) => (kinds[Type] ? [{ kind: kinds[Type], startMs: toMs(StartTicks), endMs: toMs(EndTicks) }] : []))
   }
 
   async setWatched(id: string, watched: boolean) {

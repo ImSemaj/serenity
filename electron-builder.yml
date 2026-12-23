@@ -5,6 +5,10 @@ directories:
 files:
   - out/**
   - package.json
+# mpv has to read this one from disk.
+extraResources:
+  - from: resources/serenity.lua
+    to: serenity.lua
 win:
   target: nsis
   artifactName: Serenity-Setup-${version}.${ext}

@@ -15,6 +15,8 @@ export interface MpvEvent {
   reason?: string
   file_error?: string
   playlist_entry_id?: number
+  /** From a script message. */
+  args?: string[]
 }
 
 export interface MpvOptions {
@@ -22,6 +24,8 @@ export interface MpvOptions {
   /** Use the person's own mpv.conf. */
   useConfig: boolean
   extraArgs?: string[]
+  /** Serenity's own script, which draws the button. */
+  script?: string
 }
 
 const WATCHED = ['time-pos', 'duration', 'pause', 'aid', 'sid'] as const
@@ -34,6 +38,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   private process?: ChildProcess
   private socket?: Socket
   private starting?: Promise<void>
+  private quitting?: Promise<void>
   /** The options mpv was started with. */
   private startedWith = ''
   private nextId = 1
@@ -45,6 +50,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
 
   /** Starts mpv, or starts it again if its options have changed. Call it between titles. */
   ensure(): Promise<void> {
+    if (this.quitting) return this.quitting.then(() => this.ensure())
     const wanted = JSON.stringify(this.options())
     if (this.socket && !this.socket.destroyed && this.startedWith === wanted) return Promise.resolve()
     this.starting ??= this.quit()
@@ -69,7 +75,12 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   }
 
   /** Asks mpv to close, and ends the process if it doesn't. */
-  async quit() {
+  quit(): Promise<void> {
+    this.quitting ??= this.end().finally(() => (this.quitting = undefined))
+    return this.quitting
+  }
+
+  private async end() {
     const running = this.process
     if (!running) return
     const gone = new Promise<void>((resolve) => running.once('close', () => resolve()))
@@ -82,7 +93,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   }
 
   private async start() {
-    const { path, useConfig, extraArgs = [] } = this.options()
+    const { path, useConfig, extraArgs = [], script } = this.options()
     // mpv's pipe has no password, so its name is unguessable and new every time.
     const name = `serenity-${randomBytes(16).toString('hex')}`
     const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), name)
@@ -96,6 +107,9 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
         '--force-window=no',
         '--keep-open=no',
         '--no-terminal',
+        ...(script ? [`--script=${script}`] : []),
+        // Between episodes the window stays open, and shouldn't ask for files.
+        '--script-opts-append=osc-idlescreen=no',
         // Jellyfin remembers positions, so mpv's own memory must not compete.
         '--no-resume-playback',
         '--save-position-on-quit=no',

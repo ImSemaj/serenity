@@ -48,7 +48,7 @@ const ITEMS: FakeItem[] = [
 export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { items?: FakeItem[]; views?: typeof VIEWS; art?: (id: string, type: string) => string } = {}) {
   const reports: Report[] = []
   const requests: string[] = []
-  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[], unknownTracks: false }
+  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[], unknownTracks: false, segments: [] as { Type: string; StartTicks: number; EndTicks: number }[] }
   let cut = false
 
   const played = (item: FakeItem) => (item.UserData ?? {}) as { Played?: boolean; LastPlayedDate?: string }
@@ -121,6 +121,8 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
       return json({})
     }
     if (/^\/Items\/[^/]+\/Similar$/.test(path)) return json({ Items: items.filter((item) => item.Type !== 'Episode' && !path.includes(`/${item.Id}/`)).slice(0, 12) })
+    const segmentsOf = /^\/MediaSegments\/([^/]+)$/.exec(path)?.[1]
+    if (segmentsOf) return json({ Items: state.segments })
     const single = items.find((item) => path === `/Items/${item.Id}`)
     if (single) return json(single)
     if (path.endsWith('/PlaybackInfo')) {

@@ -104,6 +104,8 @@ export interface Languages {
 export interface NowPlaying {
   item: Title
   title: string
+  /** The episode after this one. */
+  next?: string
   positionMs: number
   durationMs: number
   paused: boolean
@@ -144,6 +146,8 @@ export interface SerenityApi {
   /** A deep shade taken from a picture, or null to use the default. */
   shade(image: string): Promise<Result<string | null>>
   play(title: Title, fromStart: boolean, picks?: TrackPicks): Promise<Result<null>>
+  /** Marks this episode finished and starts the next. */
+  playNext(): Promise<Result<null>>
   stop(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void

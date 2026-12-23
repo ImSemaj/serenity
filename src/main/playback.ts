@@ -1,7 +1,9 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { chooseTracks, CODES, type Track, type TrackPicks } from '../shared/tracks'
 import type { Languages, PlaybackUpdate, Title } from '../shared/types'
-import type { Jellyfin, PlayInfo, Progress } from './jellyfin'
+import type { Settings } from '../shared/settings'
+import { languagesAfter, type Segment, segmentAt } from './follow'
+import { FriendlyError, type Jellyfin, type PlayInfo, type Progress } from './jellyfin'
 import type { Mpv, MpvEvent } from './mpv'
 import type { Outbox } from './outbox'
 
@@ -9,6 +11,7 @@ interface Current {
   title: Title
   info: PlayInfo
   picks?: TrackPicks
+  languages: Languages
   /** What to play from the file, when Jellyfin knows what's in it. */
   chosen?: { audio?: Track; subtitles?: Track }
   jellyfin: Jellyfin
@@ -18,6 +21,14 @@ interface Current {
   positionMs: number
   durationMs: number
   paused: boolean
+  /** mpv's track numbers right now, or false when off. */
+  aid?: unknown
+  sid?: unknown
+  next?: Title
+  segments: Segment[]
+  /** The segment playing now, and those already skipped, so going back to watch an intro works. */
+  segment?: Segment
+  skipped: Set<Segment>
   /** Reports go out one at a time, so Jellyfin never sees them out of order. */
   queue: Promise<unknown>
 }
@@ -34,23 +45,28 @@ export class Playback {
   private activeEntry?: number
   private activeLoaded = false
   private busy: Promise<unknown> = Promise.resolve()
+  /** Goes up whenever someone plays or stops something, so autoplay never overrules them. */
+  private asks = 0
+  private windowKept = false
 
   constructor(
     private readonly mpv: Mpv,
     private readonly outbox: Pick<Outbox, 'send'>,
     private readonly notify: (update: PlaybackUpdate) => void,
+    private readonly settings: () => Pick<Settings, 'autoplay' | 'intros'>,
     private readonly progressEveryMs = PROGRESS_EVERY_MS,
   ) {
     mpv.on('event', (event) => this.onEvent(event))
-    mpv.on('exit', ({ crashed }) => void this.finish(crashed ? 'mpv closed unexpectedly.' : undefined))
+    mpv.on('exit', ({ crashed }) => void this.finish({ problem: crashed ? 'mpv closed unexpectedly.' : undefined }))
   }
 
   play(jellyfin: Jellyfin, title: Title, languages: Languages, startMs: number, picks?: TrackPicks): Promise<void> {
+    this.asks++
     return this.inTurn(async () => {
       const info = await jellyfin.playInfo(title.id)
       const { tracks } = info
       const chosen = tracks.some((track) => track.kind === 'audio') ? chooseTracks(tracks, languages, picks) : undefined
-      await this.finish()
+      await this.finish({ following: true })
       await this.mpv.ensure()
 
       // Sent over the pipe so the token never shows in an address or a command line.
@@ -64,7 +80,7 @@ export class Playback {
       await this.mpv.set('pause', false)
 
       const current: Current = {
-        title, info, picks, chosen, jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        title, info, picks, languages, chosen, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
       }
       this.current = current
       const reply = (await this.mpv.command('loadfile', info.url, 'replace')) as { playlist_entry_id?: number } | null
@@ -73,7 +89,16 @@ export class Playback {
     })
   }
 
+  /** Marks this episode finished and starts the next one. */
+  async playNext(): Promise<void> {
+    const current = this.current
+    if (!current?.next) return
+    if (current.durationMs > 0) current.positionMs = current.durationMs
+    await this.play(current.jellyfin, current.next, this.languagesNow(current), current.next.resumeMs)
+  }
+
   stop(): Promise<void> {
+    this.asks++
     return this.inTurn(async () => {
       await this.finish()
       await this.mpv.command('stop').catch(() => {})
@@ -82,6 +107,7 @@ export class Playback {
 
   /** Saves the position, then closes mpv. Used when Serenity itself closes. */
   close(): Promise<void> {
+    this.asks++
     return this.inTurn(async () => {
       await this.finish()
       await this.mpv.quit()
@@ -107,6 +133,8 @@ export class Playback {
       this.sendProgress() // fires after every seek
     } else if (event.event === 'property-change') {
       this.onProperty(event)
+    } else if (event.event === 'client-message' && event.args?.[0] === 'serenity-press') {
+      this.onPress()
     }
   }
 
@@ -123,6 +151,7 @@ export class Playback {
     // Never silent because a file's tracks weren't what Jellyfin said.
     if (current.chosen) void this.mpv.command('get_property', 'aid').then((aid) => aid === false && this.mpv.set('aid', 'auto')).catch(() => {})
     this.timer = setInterval(() => this.sendProgress(), this.progressEveryMs)
+    void this.lookAhead(current)
     this.showNow(current)
   }
 
@@ -132,6 +161,7 @@ export class Playback {
     if (name === 'time-pos' && typeof data === 'number') {
       const second = Math.floor(current.positionMs / 1000)
       current.positionMs = data * 1000
+      this.checkSegment(current)
       if (Math.floor(data) !== second) this.showNow(current)
     } else if (name === 'duration' && typeof data === 'number') {
       current.durationMs = data * 1000
@@ -140,6 +170,7 @@ export class Playback {
       this.sendProgress()
       this.showNow(current)
     } else if (name === 'aid' || name === 'sid') {
+      current[name] = data
       this.sendProgress()
     }
   }
@@ -151,12 +182,96 @@ export class Playback {
       // mpv also says "end of file" when the server drops, so only trust it near the end.
       const nearEnd = current.durationMs > 0 && current.positionMs >= current.durationMs - 5000
       if (nearEnd) current.positionMs = current.durationMs
-      void this.finish(nearEnd ? undefined : 'The connection to Jellyfin dropped.')
+      void (nearEnd ? this.finishAndFollow(current) : this.finish({ problem: 'The connection to Jellyfin dropped.' }))
     } else if (reason === 'error') {
-      void this.finish(current.loaded ? 'Playback stopped because of an error.' : 'mpv couldn’t open this file.')
+      void this.finish({ problem: current.loaded ? 'Playback stopped because of an error.' : 'mpv couldn’t open this file.' })
     } else {
       void this.finish()
     }
+  }
+
+  /** Finds the next episode and the parts worth skipping. Playback is fine without either. */
+  private async lookAhead(current: Current) {
+    const { jellyfin, title } = current
+    const [next, segments] = await Promise.all([jellyfin.episodeAfter(title).catch(() => undefined), jellyfin.segments(title.id).catch(() => [])])
+    current.next = next
+    current.segments = segments
+    if (this.current !== current) return
+    // Keeps the window, and fullscreen, between episodes.
+    await this.keepWindow(next !== undefined && this.settings().autoplay)
+    if (this.current !== current) return
+    this.checkSegment(current)
+    this.showNow(current)
+  }
+
+  private checkSegment(current: Current) {
+    const segment = segmentAt(current.segments, current.positionMs)
+    if (segment === current.segment) return
+    current.segment = segment
+    const { intros } = this.settings()
+    const opening = segment !== undefined && segment.kind !== 'credits'
+    if (opening && intros === 'skip' && !current.skipped.has(segment)) return this.skip(current, segment)
+    this.showButton(
+      opening ? (intros === 'play' ? '' : segment.kind === 'intro' ? 'Skip intro' : 'Skip recap')
+      : segment && current.next ? 'Next episode'
+      : '',
+    )
+  }
+
+  private skip(current: Current, segment: Segment) {
+    current.skipped.add(segment)
+    void this.mpv.command('seek', segment.endMs / 1000, 'absolute+exact').catch(() => {})
+  }
+
+  private onPress() {
+    const current = this.current
+    if (!current?.segment) return
+    if (current.segment.kind === 'credits') void this.playNext().catch((error) => this.cannotPlay(current.next!, error))
+    else this.skip(current, current.segment)
+  }
+
+  private showButton(label: string) {
+    void this.mpv.command('script-message-to', 'serenity', 'serenity-button', label).catch(() => {})
+  }
+
+  private keepWindow(keep: boolean) {
+    this.windowKept = keep
+    return this.mpv.set('force-window', keep ? 'yes' : 'no').catch(() => {})
+  }
+
+  /** An empty window that was told to stay only goes away with mpv itself. */
+  private closeWindow() {
+    if (!this.windowKept) return
+    this.windowKept = false
+    void this.mpv.quit()
+  }
+
+  private async finishAndFollow(current: Current) {
+    const next = this.settings().autoplay ? current.next : undefined
+    const asks = this.asks
+    await this.finish({ following: next !== undefined })
+    if (!next || asks !== this.asks) return
+    await this.play(current.jellyfin, next, this.languagesNow(current), next.resumeMs).catch((error) => {
+      this.closeWindow()
+      this.cannotPlay(next, error)
+    })
+  }
+
+  private cannotPlay(title: Title, error: unknown) {
+    this.notify({ type: 'ended', problem: error instanceof FriendlyError ? error.message : `Couldn’t start ${titleText(title)}.`, retry: { title } })
+  }
+
+  /** The languages in use, counting any track changed inside mpv. */
+  private languagesNow({ info: { tracks }, languages, chosen, aid, sid }: Current): Languages {
+    if (!chosen) return languages
+    const usual = chooseTracks(tracks, languages)
+    const now = (kind: Track['kind'], id: unknown, before?: Track) => {
+      if (id === false) return kind === 'audio' ? before : undefined
+      const list = tracks.filter((track) => track.kind === kind)
+      return typeof id === 'number' ? (list[id - 1] ?? before) : before
+    }
+    // Compared with what settings would have picked, so a choice made by hand carries over too.
+    return languagesAfter(languages, usual, { audio: now('audio', aid, chosen.audio), subtitles: now('subtitles', sid, chosen.subtitles) })
   }
 
   private sendProgress() {
@@ -176,11 +291,13 @@ export class Playback {
   }
 
   /** Ends the current title once, however it ended. */
-  private async finish(problem?: string) {
+  private async finish({ problem, following = false }: { problem?: string; following?: boolean } = {}) {
     const current = this.current
     if (!current) return
     this.current = undefined
     clearInterval(this.timer)
+    this.showButton('')
+    if (!following) this.closeWindow()
     const saved = current.loaded ? await Promise.race([this.outbox.send(current.jellyfin, progressOf(current), current.queue), wait(SAVE_WAIT_MS, false)]) : undefined
     const place = saved === false ? 'Your place is saved on this PC, and goes to Jellyfin when it’s back.' : problem && saved ? 'Your place was saved.' : ''
     this.notify({
@@ -190,8 +307,8 @@ export class Playback {
     })
   }
 
-  private showNow({ title, positionMs, durationMs, paused }: Current) {
-    this.notify({ type: 'playing', now: { item: title, title: titleText(title), positionMs, durationMs, paused } })
+  private showNow({ title, next, positionMs, durationMs, paused }: Current) {
+    this.notify({ type: 'playing', now: { item: title, title: titleText(title), next: next && titleText(next), positionMs, durationMs, paused } })
   }
 }
 

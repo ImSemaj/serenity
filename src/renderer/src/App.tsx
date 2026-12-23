@@ -212,6 +212,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
           <div className="toast now">
             <Icon name={now.paused ? 'pause' : 'play'} />
             <span><strong>{now.title}</strong> {clock(now.positionMs)} of {clock(now.durationMs)}</span>
+            {now.next && <button className="plain" title={now.next} onClick={() => void window.serenity.playNext().then((result) => !result.ok && fail(result))}>Next episode</button>}
             <button className="dark" onClick={() => void window.serenity.stop()}>Stop</button>
           </div>
         )}

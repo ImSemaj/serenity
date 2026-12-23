@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { ROTATIONS, SCALES, type Background, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
+import { ROTATIONS, SCALES, type Background, type Intros, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
 import type { Account, Home } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, useShade, widePicture } from '../parts'
@@ -8,6 +8,7 @@ import { ROW_NAMES, shownShelves, topTitles } from './HomePage'
 const TABS = ['Home', 'Appearance', 'Playback', 'Accounts', 'App'] as const
 const SOURCES: Record<Source, string> = { recent: 'Recently added', unwatched: 'Unwatched', random: 'Random' }
 const BACKGROUNDS: Record<Background, string> = { artwork: 'Match the artwork', dark: 'Dark', black: 'OLED black' }
+const INTROS: Record<Intros, string> = { skip: 'Skip', button: 'Show a button', play: 'Play' }
 const SIZES: Record<Size, string> = { small: 'Small', medium: 'Medium', large: 'Large' }
 const LANGUAGES = { eng: 'English', fre: 'French', jpn: 'Japanese', kor: 'Korean' }
 const SHORTCUTS = [['Search', 'Ctrl', 'F'], ['Settings', 'Ctrl', ','], ['Fullscreen', 'F11'], ['Go back', 'Esc']] as const
@@ -133,6 +134,10 @@ export function SettingsPage({ account, home, onChange, onSignOut }: Props) {
                 </Group>
               </div>
               <div>
+                <Group title="Episodes">
+                  <Option label="Play the next episode" help="Starts when the current one ends."><Switch label="Play the next episode" on={settings.autoplay} onFlip={(autoplay) => onChange({ autoplay })} /></Option>
+                  <Option label="Intros and recaps" help="Needs the Intro Skipper plugin on your server."><Choice options={INTROS} value={settings.intros} onChoose={(intros) => onChange({ intros })} /></Option>
+                </Group>
                 <Group title="mpv">
                   <Option label="Location" help={about && (about.mpvPath || 'mpv wasn’t found on this PC.')}><button className="soft" onClick={() => void chooseMpv()}>Choose mpv</button></Option>
                   <Option label="Use my mpv.conf" help="Subtitle styling, scaling and shaders come from your own file. A change starts with the next title you play.">

@@ -2,7 +2,7 @@
 
 A clean Jellyfin desktop client that plays through mpv. Built for one person, one server and Windows first.
 
-**Where it is:** version 1. Next up, in order: playing the next episode, skipping intros, AniList sync, updates from inside the app, and a Linux build.
+**Where it is:** version 1, plus playing the next episode and skipping intros. Next up, in order: AniList sync, updates from inside the app, and a Linux build.
 
 ## Run it
 
@@ -30,6 +30,7 @@ Every push to `main` builds an installer on GitHub and keeps it for three days. 
 | `src/main/outbox.ts` | Keeps your place safe while the server is down |
 | `src/main/discord.ts` | Shows what's playing on Discord |
 | `src/main/art.ts` | Loads pictures without telling the page the server address |
+| `resources/serenity.lua` | Draws the Skip intro and Next episode buttons inside mpv |
 | `src/preload` | The only door between the page and `src/main` |
 | `src/renderer` | The screens |
 | `src/shared/defaults.ts` | Which libraries start with a home row, and their languages |

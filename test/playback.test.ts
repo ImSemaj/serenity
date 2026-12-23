@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import type { Settings } from '../src/shared/settings'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findMpv } from '../src/main/find-mpv'
 import { Jellyfin } from '../src/main/jellyfin'
@@ -11,7 +13,7 @@ import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 const path = process.env.MPV_PATH ?? (await findMpv())
 if (!path && process.env.CI) throw new Error('mpv is missing, so playback would go untested')
 
-const episode: Title = { id: 'episode', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', season: 1, episode: 7, runtimeMs: 30_000, resumeMs: 12_000, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
+const episode: Title = { id: 'episode', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', showId: 'lantern', season: 1, episode: 7, runtimeMs: 30_000, resumeMs: 12_000, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
 const movie: Title = { id: 'movie', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 30_000, resumeMs: 0, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
 const anime: Languages = { audio: 'jpn', subtitles: 'eng' }
 
@@ -24,6 +26,7 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
   let outbox: Outbox
   let unsent: Unsent[]
   let useConfig: boolean
+  let settings: Pick<Settings, 'autoplay' | 'intros'>
 
   const until = (check: () => unknown, timeout = 15_000) => vi.waitFor(() => { if (!check()) throw new Error('still waiting') }, { timeout, interval: 25 })
   const kinds = () => server.reports.map((report) => report.kind)
@@ -39,10 +42,11 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     jellyfin = await Jellyfin.signIn(server.url, 'james', 'right', 'install', '0.1.0', fetch)
     updates = []
     useConfig = false
-    mpv = new Mpv(() => ({ path: path!, useConfig, extraArgs: ['--vo=null', '--ao=null'] }))
+    settings = { autoplay: false, intros: 'button' }
+    mpv = new Mpv(() => ({ path: path!, useConfig, script: join(import.meta.dirname, '../resources/serenity.lua'), extraArgs: ['--vo=null', '--ao=null'] }))
     unsent = []
     outbox = new Outbox({ read: () => unsent, write: async (list) => void (unsent = list) }, () => jellyfin, () => updates.push({ type: 'caught-up' }), 300)
-    playback = new Playback(mpv, outbox, (update) => updates.push(update), 1000)
+    playback = new Playback(mpv, outbox, (update) => updates.push(update), () => settings, 1000)
   })
   afterEach(async () => {
     await playback.close()
@@ -196,6 +200,60 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(last()).toMatchObject({ kind: 'stop', itemId: 'episode' })
     expect(last().seconds).toBeGreaterThanOrEqual(5.9)
     expect(unsent).toEqual([])
+  })
+
+  describe('one episode after another', () => {
+    const segment = (Type: string, start: number, end: number) => ({ Type, StartTicks: start * 1e7, EndTicks: end * 1e7 })
+    const playing = () => updates.findLast((update) => update.type === 'playing')
+    const button = () => vi.waitFor(async () => expect(await mpv.command('get_property', 'input-bindings')).toContainEqual(expect.objectContaining({ key: 'ENTER', section: expect.stringContaining('serenity') })))
+
+    it('starts the next episode when one ends, with the tracks in use', async () => {
+      settings.autoplay = true
+      await playback.play(jellyfin, episode, anime, 25_000)
+      await until(() => position() >= 25)
+      await mpv.set('aid', 1) // Switched to English inside mpv.
+      await until(() => server.reports.some((report) => report.itemId === 'episode-8' && report.kind === 'progress'), 20_000)
+      const stopped = server.reports.find((report) => report.kind === 'stop')!
+      expect(stopped).toMatchObject({ itemId: 'episode' })
+      expect(stopped.seconds).toBeGreaterThanOrEqual(29.9)
+      expect(await selected('audio')).toMatchObject({ lang: 'eng' })
+      expect(await selected('sub')).toMatchObject({ lang: 'eng' })
+    })
+
+    it('stops there when that is turned off, or when you stop it', async () => {
+      await playback.play(jellyfin, episode, anime, 28_000)
+      await until(ended)
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      expect(server.reports.some((report) => report.itemId === 'episode-8')).toBe(false)
+    })
+
+    it('skips an intro by itself, once', async () => {
+      settings.intros = 'skip'
+      server.state.segments = [segment('Intro', 3, 15)]
+      await playback.play(jellyfin, episode, anime, 0)
+      await until(() => position() >= 15, 8000)
+      await mpv.command('seek', 5, 'absolute+exact') // Going back to watch it.
+      await until(() => position() >= 7 && position() < 10)
+    })
+
+    it('shows a button for the intro, and Enter skips it', async () => {
+      server.state.segments = [segment('Intro', 0, 20)]
+      await playback.play(jellyfin, episode, anime, 0)
+      await button()
+      expect(position()).toBeLessThan(10)
+      await mpv.command('keypress', 'ENTER')
+      await until(() => position() >= 20, 5000)
+    })
+
+    it('offers the next episode during the credits, and counts this one as watched', async () => {
+      server.state.segments = [segment('Outro', 10, 29)]
+      await playback.play(jellyfin, episode, anime, 11_000)
+      await until(() => playing()?.now.next === 'Lantern Tide S1 E8: What it carried')
+      await button()
+      await mpv.command('keypress', 'ENTER')
+      await until(() => server.reports.some((report) => report.itemId === 'episode-8'))
+      expect(server.reports.find((report) => report.kind === 'stop')!.seconds).toBeGreaterThanOrEqual(29.9)
+    })
   })
 
   it('keeps the token out of the address and the command line', async () => {

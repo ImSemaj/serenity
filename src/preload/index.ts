@@ -17,6 +17,7 @@ const api: SerenityApi = {
   setWatched: (id, watched) => ipcRenderer.invoke('set-watched', id, watched),
   shade: (image) => ipcRenderer.invoke('shade', image),
   play: (title, fromStart, picks) => ipcRenderer.invoke('play', title, fromStart, picks),
+  playNext: () => ipcRenderer.invoke('play-next'),
   stop: () => ipcRenderer.invoke('stop'),
   chooseMpv: () => ipcRenderer.invoke('choose-mpv'),
   onPlayback: (listener) => {

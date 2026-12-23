@@ -27,11 +27,12 @@ let mpvPath = ''
 const mpv = new Mpv(() => ({
   path: mpvPath,
   useConfig: settingsFrom(store.settings).useMpvConfig,
+  script: join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'serenity.lua'),
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
 let outbox: Outbox
-const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate)
+const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate, () => settingsFrom(store.settings))
 
 function sendUpdate(update: PlaybackUpdate) {
   if (update.type === 'playing' && settingsFrom(store.settings).discord) discord.update(update.now)
@@ -136,6 +137,11 @@ handle('play', async (title: Title, fromStart: boolean, picks?: TrackPicks) => {
   const library = await client.libraryOf(title).catch(() => undefined)
   const languages = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
   await playback.play(client, title, languages, startMs, picks)
+  return null
+})
+
+handle('play-next', async () => {
+  await playback.playNext()
   return null
 })
 

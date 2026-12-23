@@ -3,6 +3,8 @@ import type { Languages, LibraryInfo } from './types'
 
 export type TopRow = 'watching' | 'recent' | 'pick'
 export type Source = 'recent' | 'unwatched' | 'random'
+/** What happens when an intro or recap starts. */
+export type Intros = 'skip' | 'button' | 'play'
 export type Background = 'artwork' | 'dark' | 'black'
 export type Size = 'small' | 'medium' | 'large'
 
@@ -34,6 +36,9 @@ export interface Settings {
   sort: Sort
   size: Size
   useMpvConfig: boolean
+  /** Start the next episode when one ends. */
+  autoplay: boolean
+  intros: Intros
   discord: boolean
 }
 
@@ -50,6 +55,7 @@ export const SORTS: Record<SortBy, { name: string; up: string; down: string }> =
   rating: { name: 'Rating', up: 'Lowest first', down: 'Highest first' },
   runtime: { name: 'Length', up: 'Shortest first', down: 'Longest first' },
 }
+const INTROS: Intros[] = ['skip', 'button', 'play']
 const SOURCES: Source[] = ['recent', 'unwatched', 'random']
 
 /**
@@ -68,6 +74,8 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
     background: Object.hasOwn(GROUNDS, saved.background ?? '') ? saved.background! : saved.matchColors === false ? 'dark' : 'artwork',
     sort: sortFrom(saved.sort),
     size: Object.hasOwn(SCALES, saved.size ?? '') ? saved.size! : 'medium',
+    autoplay: flag(saved.autoplay, true),
+    intros: INTROS.includes(saved.intros!) ? saved.intros! : 'button',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),
   }
