@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks, upNext } from '../src/main/jellyfin'
 import { type Settings, settingsFrom } from '../src/shared/settings'
+import type { Browse } from '../src/shared/types'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 
 let server: Awaited<ReturnType<typeof fakeJellyfin>>
@@ -89,6 +90,28 @@ describe('home', () => {
   })
   it('leaves out libraries that aren’t movies or shows', async () => {
     expect((await (await signIn(server.url)).libraries()).map((library) => library.name)).toEqual(['Movies', 'Anime'])
+  })
+})
+
+describe('library pages', () => {
+  const names = async (change: Partial<Browse>) => (await (await signIn(server.url)).browse({ sort: { by: 'name', descending: false }, unwatched: false, ...change }, 0)).titles.map((title) => title.name)
+  it('sorts either way', async () => {
+    expect(await names({})).toEqual(['Harrow Pass', 'Lantern Tide'])
+    expect(await names({ sort: { by: 'name', descending: true } })).toEqual(['Lantern Tide', 'Harrow Pass'])
+    expect(await names({ sort: { by: 'year', descending: false } })).toEqual(['Harrow Pass', 'Lantern Tide'])
+    expect(server.requests.at(-1)).toContain('sortBy=ProductionYear%2CPremiereDate%2CSortName&sortOrder=Ascending%2CAscending%2CAscending')
+    await names({ sort: { by: 'rating', descending: true } })
+    expect(server.requests.at(-1)).toContain('sortBy=CommunityRating%2CSortName&sortOrder=Descending%2CAscending')
+  })
+  it('filters by genre and by what you haven’t watched', async () => {
+    const client = await signIn(server.url)
+    expect(await client.genres()).toEqual([{ id: 'genre-western', name: 'Western' }])
+    expect(await client.genres('lib-anime')).toEqual([])
+    expect(await names({ genre: 'genre-western' })).toEqual(['Harrow Pass'])
+    await client.setWatched('movie', true)
+    expect(await names({ unwatched: true })).toEqual(['Lantern Tide'])
+    await client.setWatched('movie', false)
+    expect(await names({ library: 'lib-movies', unwatched: true })).toEqual(['Harrow Pass'])
   })
 })
 

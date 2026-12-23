@@ -1,5 +1,5 @@
 import { createContext, use } from 'react'
-import type { Settings } from '../../shared/settings'
+import type { Settings, Sort } from '../../shared/settings'
 import type { TrackPicks } from '../../shared/tracks'
 import type { Title } from '../../shared/types'
 
@@ -10,7 +10,8 @@ export interface Notice {
 
 export interface Actions {
   open(title: Title): void
-  openLibrary(library?: string): void
+  /** Everything when no library is given. A sort given here is only for this visit. */
+  openLibrary(library?: string, sort?: Sort): void
   /** A show plays its next episode. */
   play(title: Title, fromStart?: boolean, picks?: TrackPicks): void
   /** Call after changing what's watched. */

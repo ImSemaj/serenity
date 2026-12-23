@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { Settings } from '../shared/settings'
-import type { Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
+import type { Settings, SortBy } from '../shared/settings'
+import type { Browse, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
 import type { Track } from '../shared/tracks'
 import { artUrl, imagesFor, type ItemImages } from './art'
 import { fileFrom, type SourceDto } from './media-file'
@@ -168,8 +168,27 @@ export class Jellyfin {
     return this.titles('/Items', { ...TITLES, parentId: libraryId, sortBy: 'DateLastContentAdded,DateCreated', sortOrder: 'Descending', limit: '20' })
   }
 
-  async browse(libraryId: string | undefined, start: number): Promise<Page> {
-    return this.page('/Items', { ...TITLES, ...(libraryId && { parentId: libraryId }), sortBy: 'SortName', startIndex: String(start), limit: '60' })
+  async browse({ library, sort, genre, unwatched }: Browse, start: number): Promise<Page> {
+    const keys = SORT_KEYS[sort.by]
+    const direction = sort.descending ? 'Descending' : 'Ascending'
+    return this.page('/Items', {
+      ...TITLES,
+      ...(library && { parentId: library }),
+      ...(genre && { genreIds: genre }),
+      ...(unwatched && { isPlayed: 'false' }),
+      // Titles that tie are in name order.
+      sortBy: sort.by === 'name' ? 'SortName' : [...keys, 'SortName'].join(),
+      sortOrder: sort.by === 'name' ? direction : [...keys.map(() => direction), 'Ascending'].join(),
+      startIndex: String(start),
+      limit: '60',
+    })
+  }
+
+  /** The genres found in one library, or in all of them. */
+  async genres(library?: string): Promise<{ id: string; name: string }[]> {
+    const params = new URLSearchParams({ userId: this.session.userId, includeItemTypes: 'Movie,Series', sortBy: 'SortName', enableImages: 'false', ...(library && { parentId: library }) })
+    const { Items } = await this.json<{ Items?: { Id: string; Name: string }[] }>(`/Genres?${params}`)
+    return (Items ?? []).map(({ Id, Name }) => ({ id: Id, name: Name }))
   }
 
   async search(term: string): Promise<Title[]> {
@@ -336,6 +355,8 @@ export class Jellyfin {
 
 const newestFirst = (titles: Title[]) => titles.sort((a, b) => b.added - a.added)
 const shuffle = (titles: Title[]) => titles.map((title) => ({ title, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ title }) => title)
+
+const SORT_KEYS: Record<SortBy, string[]> = { name: [], added: ['DateLastContentAdded', 'DateCreated'], year: ['ProductionYear', 'PremiereDate'], rating: ['CommunityRating'], runtime: ['Runtime'] }
 
 /** Jellyfin 12 only looks inside folders when the item types are named. */
 const TITLES = { recursive: 'true', includeItemTypes: 'Movie,Series' }

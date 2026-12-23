@@ -6,6 +6,12 @@ export type Source = 'recent' | 'unwatched' | 'random'
 export type Background = 'artwork' | 'dark' | 'black'
 export type Size = 'small' | 'medium' | 'large'
 
+export type SortBy = 'name' | 'added' | 'year' | 'rating' | 'runtime'
+export interface Sort {
+  by: SortBy
+  descending: boolean
+}
+
 export interface LibrarySettings extends LibraryInfo {
   /** Has its own row on the home screen. */
   shown: boolean
@@ -22,6 +28,8 @@ export interface Settings {
   /** 0 keeps the media bar still. */
   rotateSeconds: number
   background: Background
+  /** How library pages are sorted, as last chosen there. */
+  sort: Sort
   size: Size
   useMpvConfig: boolean
   discord: boolean
@@ -32,6 +40,14 @@ export const SCALES: Record<Size, number> = { small: 0.82, medium: 1, large: 1.2
 export const GROUNDS: Record<Background, string | undefined> = { artwork: undefined, dark: '#0b0c0e', black: '#000000' }
 export const ROTATIONS = [6, 9, 15, 0]
 const TOP_ROWS: TopRow[] = ['watching', 'recent', 'pick']
+/** Each way to sort, and what its two directions are called. */
+export const SORTS: Record<SortBy, { name: string; up: string; down: string }> = {
+  name: { name: 'Name', up: 'A to Z', down: 'Z to A' },
+  added: { name: 'Date added', up: 'Oldest first', down: 'Newest first' },
+  year: { name: 'Release year', up: 'Oldest first', down: 'Newest first' },
+  rating: { name: 'Rating', up: 'Lowest first', down: 'Highest first' },
+  runtime: { name: 'Length', up: 'Shortest first', down: 'Longest first' },
+}
 const SOURCES: Source[] = ['recent', 'unwatched', 'random']
 
 /**
@@ -48,6 +64,7 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
     rotateSeconds: ROTATIONS.includes(saved.rotateSeconds!) ? saved.rotateSeconds! : DEFAULTS.rotateSeconds,
     // Before 0.4 this was a switch called matchColors.
     background: Object.hasOwn(GROUNDS, saved.background ?? '') ? saved.background! : saved.matchColors === false ? 'dark' : 'artwork',
+    sort: Object.hasOwn(SORTS, saved.sort?.by ?? '') ? { by: saved.sort!.by, descending: flag(saved.sort!.descending, false) } : { by: 'name', descending: false },
     size: Object.hasOwn(SCALES, saved.size ?? '') ? saved.size! : 'medium',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),

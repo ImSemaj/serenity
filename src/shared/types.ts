@@ -1,4 +1,4 @@
-import type { Settings } from './settings'
+import type { Settings, Sort } from './settings'
 import type { MediaFile, TrackPicks } from './tracks'
 
 export interface Account {
@@ -78,6 +78,16 @@ export interface Person {
   photo?: string
 }
 
+/** Which titles a library page shows. */
+export interface Browse {
+  /** Every library when missing. */
+  library?: string
+  sort: Sort
+  /** A genre's ID. */
+  genre?: string
+  unwatched: boolean
+}
+
 export interface Page {
   titles: Title[]
   total: number
@@ -115,9 +125,9 @@ export interface SerenityApi {
   /** Where mpv is, or an empty string when it isn't found. */
   about(): Promise<Result<{ version: string; mpvPath: string }>>
   home(): Promise<Result<Home>>
-  libraries(): Promise<Result<LibraryInfo[]>>
-  /** One page of a library, or of everything when no library is given. */
-  browse(libraryId: string | undefined, start: number): Promise<Result<Page>>
+  /** One screenful at a time, from the given place on. */
+  browse(browse: Browse, start: number): Promise<Result<Page>>
+  genres(library?: string): Promise<Result<{ id: string; name: string }[]>>
   search(term: string): Promise<Result<Title[]>>
   details(id: string): Promise<Result<Details>>
   similar(id: string): Promise<Result<Title[]>>

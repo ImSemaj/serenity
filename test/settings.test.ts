@@ -20,7 +20,7 @@ it('comes back exactly as it was saved', () => {
     ...first,
     topRows: [first.topRows[2]!, { ...first.topRows[0]!, shown: false }, first.topRows[1]!],
     libraries: first.libraries.toReversed().map((library, index) => ({ ...library, shown: index % 2 === 0, used: index > 2, languages: { audio: 'kor', subtitles: 'off' } })),
-    source: 'random', rotateSeconds: 0, background: 'black', size: 'large', useMpvConfig: false, discord: false,
+    source: 'random', rotateSeconds: 0, background: 'black', sort: { by: 'rating', descending: true }, size: 'large', useMpvConfig: false, discord: false,
   }
   const saved = JSON.parse(JSON.stringify(settingsFrom(changed)))
   expect(settingsFrom(saved, server)).toEqual(changed)
@@ -50,7 +50,7 @@ it('carries over the old color switch', () => {
 })
 
 it('survives a damaged file', () => {
-  const broken = { topRows: [{ id: 'nope' }, null, { id: 'recent' }, { id: 'recent' }], libraries: 'x', source: 5, rotateSeconds: 'fast', size: 'toString', discord: 'yes' } as unknown as Settings
+  const broken = { topRows: [{ id: 'nope' }, null, { id: 'recent' }, { id: 'recent' }], libraries: 'x', source: 5, rotateSeconds: 'fast', size: 'toString', sort: { by: 'nope' }, discord: 'yes' } as unknown as Settings
   const settings = settingsFrom(broken, server)
   expect(settings.topRows.map(({ id }) => id)).toEqual(['recent', 'watching', 'pick'])
   expect({ ...settings, topRows: [] }).toEqual({ ...settingsFrom(undefined, server), topRows: [] })

@@ -115,6 +115,11 @@ p.facts { padding: 0; }
 .page { padding: clamp(100px, 6vw, 180px) var(--edge) 100px; min-height: 100vh; }
 .page h1 { font-size: clamp(32px, 2vw, 56px); font-weight: 600; line-height: 1.1; margin-bottom: 20px; }
 .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+.page h1 small { margin-left: .8em; font-size: .5em; font-weight: 400; color: rgb(255 255 255 / .78); }
+.page p .soft { margin-left: 12px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: -12px 0 28px; }
+.filters button { border-radius: 12px; font-weight: 400; }
+.filters .solid { font-weight: 500; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--size) * clamp(140px, 10vw, 340px)), 1fr)); gap: var(--gap); --poster: 100%; }
 
 /* Details */

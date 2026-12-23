@@ -33,7 +33,7 @@ export function HomePage({ home, problem, onRetry }: { home?: Home; problem: str
         if (id === 'watching') return <Row key={id} heading={ROW_NAMES[id]} arrows="always">{home.watching.map((title) => <WideCard key={title.id} title={title} />)}</Row>
         if (id === 'pick') return <Pick key={id} titles={home.picks} />
         return (
-          <Row key={id} heading={ROW_NAMES[id]} action={<button className="plain" onClick={() => openLibrary()}>See everything</button>}>
+          <Row key={id} heading={ROW_NAMES[id]} action={<button className="plain" onClick={() => openLibrary(undefined, { by: 'added', descending: true })}>See everything</button>}>
             {home.recent.map((title) => <Poster key={title.id} title={title} />)}
           </Row>
         )

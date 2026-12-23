@@ -1,5 +1,5 @@
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { SCALES, type Settings } from '../../shared/settings'
+import { SCALES, type Settings, type Sort } from '../../shared/settings'
 import type { Account, Home, NowPlaying, Title } from '../../shared/types'
 import { AppContext, type Actions, type Notice } from './context'
 import { DetailsPage } from './pages/DetailsPage'
@@ -9,7 +9,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { SignIn } from './pages/SignIn'
 import { clock, Icon } from './parts'
 
-type Screen = { at: 'home' } | { at: 'settings' } | { at: 'library'; library?: string } | { at: 'search'; term: string } | { at: 'details'; id: string; title: Title }
+type Screen = { at: 'home' } | { at: 'settings' } | { at: 'library'; library?: string; sort?: Sort } | { at: 'search'; term: string } | { at: 'details'; id: string; title: Title }
 
 export function App() {
   const [account, setAccount] = useState<Account | null>()
@@ -133,7 +133,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
   const actions = useMemo<Actions>(
     () => ({
       open: (title) => go({ at: 'details', id: title.kind === 'Episode' ? (title.showId ?? title.id) : title.id, title }),
-      openLibrary: (library) => go({ at: 'library', library }),
+      openLibrary: (library, sort) => go({ at: 'library', library, sort }),
       play: async (title, fromStart = false, picks) => {
         setNotice(undefined)
         let next: Title | undefined = title
@@ -185,7 +185,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
       {trail.map((page, depth) => (
         <Activity key={`${depth} ${page.at} ${page.at === 'details' ? page.id : ''}`} mode={page === screen ? 'visible' : 'hidden'}>
           {page.at === 'home' && <HomePage home={home} problem={homeProblem} onRetry={() => void loadHome()} />}
-          {page.at === 'library' && <LibraryPage library={page.library} onChoose={(library) => setTrail([...trail.slice(0, -1), { at: 'library', library }])} />}
+          {page.at === 'library' && <LibraryPage library={page.library} sort={page.sort} onChoose={(library) => setTrail([...trail.slice(0, -1), { ...page, library }])} onSort={(sort) => void changeSettings({ sort })} />}
           {page.at === 'settings' && <SettingsPage account={account} home={home} onChange={(change) => void changeSettings(change)} onSignOut={() => void signOut()} />}
           {page.at === 'search' && <LibraryPage term={page.term} />}
           {page.at === 'details' && <DetailsPage id={page.id} preview={page.title} onBack={back} />}

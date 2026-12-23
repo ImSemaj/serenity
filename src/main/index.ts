@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session as electronSession } from 'electron'
 import { GROUNDS, type Settings, settingsFrom } from '../shared/settings'
 import type { TrackPicks } from '../shared/tracks'
-import type { Account, PlaybackUpdate, Result, Title } from '../shared/types'
+import type { Account, Browse, PlaybackUpdate, Result, Title } from '../shared/types'
 import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
 import { findMpv } from './find-mpv'
@@ -90,8 +90,8 @@ handle('home', async () => {
   const client = signedIn()
   return client.home(settingsFrom(store.settings, await client.libraries())) // Fails clearly when the server is off.
 })
-handle('libraries', () => signedIn().libraries())
-handle('browse', (libraryId: string | undefined, start: number) => signedIn().browse(libraryId, start))
+handle('browse', (browse: Browse, start: number) => signedIn().browse(browse, start))
+handle('genres', (library?: string) => signedIn().genres(library))
 handle('search', (term: string) => signedIn().search(term))
 handle('details', (id: string) => signedIn().details(id))
 handle('similar', (id: string) => signedIn().similar(id))

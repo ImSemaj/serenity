@@ -35,6 +35,7 @@ export const CLIP_STREAMS = [
   { Type: 'Audio', Index: 2, Codec: 'aac', Language: 'jpn', Channels: 1 },
   { Type: 'Subtitle', Index: 3, Codec: 'ass', Language: 'eng' },
 ]
+const genreId = (name: string) => `genre-${name.toLowerCase()}`
 const day = (number: number) => `2026-12-${String(number).padStart(2, '0')}T00:00:00Z`
 const ITEMS: FakeItem[] = [
   { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
@@ -57,6 +58,14 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     const parent = query.get('parentId')
     const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent) && (query.get('isPlayed') === null || String(played(item).Played ?? false) === query.get('isPlayed')))
     if (query.get('sortBy') === 'DatePlayed') found.sort((a, b) => (played(b).LastPlayedDate ?? '').localeCompare(played(a).LastPlayedDate ?? ''))
+    const genre = query.get('genreIds')
+    if (genre) found.splice(0, found.length, ...found.filter((item) => (item.Genres as string[] | undefined)?.some((name) => genreId(name) === genre)))
+    const field = { SortName: 'Name', DateLastContentAdded: 'DateCreated', ProductionYear: 'ProductionYear', CommunityRating: 'CommunityRating', Runtime: 'RunTimeTicks' }[query.get('sortBy')?.split(',')[0] ?? '']
+    if (field) {
+      const way = query.get('sortOrder')?.startsWith('Desc') ? -1 : 1
+      const value = (item: FakeItem) => (field === 'DateCreated' ? (item.DateLastMediaAdded ?? item.DateCreated) : item[field]) as string | number
+      found.sort((a, b) => ((value(a) ?? '') < (value(b) ?? '') ? -way : (value(a) ?? '') > (value(b) ?? '') ? way : a.Name.localeCompare(b.Name)))
+    }
     const start = Number(query.get('startIndex') ?? 0)
     return { Items: found.slice(start, start + Number(query.get('limit') ?? 100)), TotalRecordCount: found.length }
   }
@@ -87,6 +96,10 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     if (path === '/UserViews') return json({ Items: views })
     if (path === '/UserItems/Resume') return json({ Items: items.filter((item) => (item.UserData as { PlaybackPositionTicks?: number })?.PlaybackPositionTicks) })
     if (path === '/Shows/NextUp') return json({ Items: items.filter((item) => item.nextUp || item.Id === 'episode-8') })
+    if (path === '/Genres') {
+      const names = new Set(find(new URLSearchParams({ parentId: url.searchParams.get('parentId') ?? '', limit: '9999' })).Items.flatMap((item) => (item.Genres as string[] | undefined) ?? []))
+      return json({ Items: [...names].sort().map((name) => ({ Id: genreId(name), Name: name })) })
+    }
     if (path === '/Items') return json(find(url.searchParams))
     const picture = /^\/Items\/([^/]+)\/Images\/(\w+)$/.exec(path)
     if (picture) {
