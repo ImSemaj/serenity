@@ -13,8 +13,12 @@
   font: clamp(15px, calc(11.5px + .35vw), 23.5px) / 1.5 'Albert Sans Variable', system-ui, sans-serif;
   transition: --ground 1s;
   scrollbar-gutter: stable;
-  scrollbar-color: rgb(255 255 255 / .35) transparent;
 }
+/* The page's scroll bar starts below Windows' own buttons, which sit in the same corner. */
+::-webkit-scrollbar { width: 14px; }
+::-webkit-scrollbar-track { margin-top: 68px; }
+::-webkit-scrollbar-thumb { min-height: 60px; border: 4px solid transparent; border-radius: 7px; background: rgb(255 255 255 / .35) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgb(255 255 255 / .6); }
 * { box-sizing: border-box; }
 body { margin: 0; overflow-x: clip; user-select: none; }
 h1, h2, h3, p { margin: 0; }
@@ -97,7 +101,7 @@ p.facts { padding: 0; }
 .row-head .plain { margin-right: -1.2em; }
 .arrow { transition: opacity .2s; }
 .row.hover:not(:hover, :focus-within) .arrow { opacity: 0; }
-.strip { display: flex; gap: var(--gap); overflow-x: auto; padding: 12px var(--edge) 8px; scroll-padding: 0 var(--edge); scroll-snap-type: x proximity; scrollbar-width: none; }
+.strip { position: relative; display: flex; align-items: flex-start; gap: var(--gap); overflow-x: auto; padding: 12px var(--edge) 8px; scroll-padding: 0 var(--edge); scroll-snap-type: x proximity; scrollbar-width: none; }
 
 /* Can't decide? */
 .pick { position: relative; margin: clamp(32px, 2.6vw, 84px) var(--edge) 0; min-height: clamp(340px, 16vw, 550px); display: flex; align-items: flex-end; border-radius: 18px; overflow: hidden; background: rgb(255 255 255 / .06); }
@@ -112,20 +116,14 @@ p.facts { padding: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 10vw, 340px), 1fr)); gap: var(--gap); --poster: 100%; }
 
 /* Details */
-.details .media-bar { height: auto; min-height: clamp(560px, 27vw, 930px); display: flex; align-items: flex-end; }
+.details .media-bar { height: auto; min-height: clamp(560px, 26vw, 900px); display: flex; align-items: flex-end; }
 .details .hero { position: relative; left: 0; bottom: 0; width: min(100%, 1240px); padding: 100px var(--edge) 34px; }
-.episodes { padding: 16px var(--edge) 100px; }
-.episodes h2 { margin-bottom: 14px; }
-.episode-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30em), 1fr)); gap: 4px clamp(24px, 3vw, 90px); }
-.episode { display: flex; align-items: center; gap: 18px; min-width: 0; margin: 0 -14px; padding: 10px 14px; border-radius: 14px; text-align: left; font-weight: 400; }
-.episode:hover { background: rgb(255 255 255 / .1); }
-.number { flex: none; width: 1.5em; font-size: 1.4em; font-weight: 500; color: rgb(255 255 255 / .78); }
-.episode-still { position: relative; flex: none; width: clamp(110px, 5.6vw, 190px); aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgb(255 255 255 / .07); }
-.episode-still .art { width: 100%; height: 100%; object-fit: cover; display: block; }
-.episode-text { flex: 1; min-width: 0; }
-.episode-text strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.3; }
-.episode-text .bar { height: 4px; margin-top: 8px; max-width: 260px; border-radius: 2px; overflow: hidden; background: rgb(255 255 255 / .22); }
-.episode-state { flex: none; color: rgb(255 255 255 / .82); }
+.details .media-bar + .row { padding: 6px 0 clamp(28px, 2vw, 70px); }
+.episodes .row-head { align-items: flex-start; }
+.episodes .chips { flex: 1; margin: 0; }
+.episodes .wide { width: clamp(230px, 15.2vw, 523px); }
+.episodes .caption strong { white-space: normal; text-wrap: balance; }
+.no-episodes { padding: 16px var(--edge); }
 
 /* Messages */
 .message { padding: 26vh var(--edge); display: grid; justify-items: start; gap: 14px; }

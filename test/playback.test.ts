@@ -10,8 +10,8 @@ import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 const path = process.env.MPV_PATH ?? (await findMpv())
 if (!path && process.env.CI) throw new Error('mpv is missing, so playback would go untested')
 
-const episode: Title = { id: 'episode', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', season: 1, episode: 7, runtimeMs: 30_000, resumeMs: 12_000, watched: false, overview: '', added: 0, images: {} }
-const movie: Title = { id: 'movie', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 30_000, resumeMs: 0, watched: false, overview: '', added: 0, images: {} }
+const episode: Title = { id: 'episode', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', season: 1, episode: 7, runtimeMs: 30_000, resumeMs: 12_000, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
+const movie: Title = { id: 'movie', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 30_000, resumeMs: 0, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
 const anime: Languages = { audio: 'jpn', subtitles: 'eng' }
 
 describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {

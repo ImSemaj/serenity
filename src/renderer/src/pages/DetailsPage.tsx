@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Details, Title } from '../../../shared/types'
 import { useApp } from '../context'
-import { Art, Icon, Logo, minutes, place, useShade } from '../parts'
+import { Art, Icon, Logo, minutes, place, Row, useShade } from '../parts'
 
 export function DetailsPage({ id, preview, onBack }: { id: string; preview: Title; onBack: () => void }) {
   const { play, changed, fail, version } = useApp()
@@ -60,33 +60,48 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
         </div>
       </section>
 
-      {details?.title.kind === 'Series' && (
-        <section className="episodes">
-          {seasons.length > 1 ? (
-            <div className="chips">
-              {seasons.map((number) => <button key={number} className={number === season ? 'solid' : 'soft'} aria-pressed={number === season} onClick={() => setSeason(number)}>{number ? `Season ${number}` : 'Specials'}</button>)}
-            </div>
-          ) : (
-            <h2>{season ? `Season ${season}` : 'Episodes'}</h2>
-          )}
-          {details.episodes.length === 0 && <p>This show has no episodes yet.</p>}
-          <div className="episode-list">
-            {episodes.map((episode) => (
-              <button key={episode.id} className="episode" onClick={() => play(episode)}>
-                <span className="number">{episode.episode ?? ''}</span>
-                <span className="episode-still"><Art src={episode.images.still} width={220} /></span>
-                <span className="episode-text">
-                  <strong>{episode.name}</strong>
-                  {episode.resumeMs > 0 && episode.runtimeMs > 0 && <span className="bar"><span style={{ width: `${(100 * episode.resumeMs) / episode.runtimeMs}%` }} /></span>}
-                </span>
-                <span className="episode-state">{episode.watched ? 'Watched' : episode.runtimeMs > 0 ? minutes(episode.runtimeMs) : ''}</span>
-              </button>
-            ))}
-          </div>
-        </section>
+      {details?.title.kind === 'Series' && details.episodes.length === 0 && <p className="no-episodes">This show has no episodes yet.</p>}
+      {episodes.length > 0 && (
+        <Row
+          key={season}
+          className="episodes"
+          arrows="always"
+          label="episodes"
+          showing={next?.id}
+          heading={
+            seasons.length > 1 ? (
+              <div className="chips">
+                {seasons.map((number) => <button key={number} className={number === season ? 'solid' : 'soft'} aria-pressed={number === season} onClick={() => setSeason(number)}>{seasonName(number)}</button>)}
+              </div>
+            ) : (
+              seasonName(season)
+            )
+          }
+        >
+          {episodes.map((episode) => <EpisodeCard key={episode.id} episode={episode} />)}
+        </Row>
       )}
     </main>
   )
 }
 
+function EpisodeCard({ episode }: { episode: Title }) {
+  const { play } = useApp()
+  const started = episode.resumeMs > 0 && episode.runtimeMs > 0
+  const state = started ? `${minutes(episode.runtimeMs - episode.resumeMs)} left` : episode.watched ? 'Watched' : episode.runtimeMs > 0 ? minutes(episode.runtimeMs) : ''
+  return (
+    <button className="card wide" data-id={episode.id} title={episode.name} onClick={() => play(episode)}>
+      <span className="frame">
+        <Art src={episode.images.still ?? episode.images.backdrop} width={520} />
+        {started && <span className="bar"><span style={{ width: `${(100 * episode.resumeMs) / episode.runtimeMs}%` }} /></span>}
+      </span>
+      <span className="caption">
+        <strong>{episode.episode !== undefined && `${episode.episode}. `}{episode.name}</strong>
+        <span>{state}</span>
+      </span>
+    </button>
+  )
+}
+
+const seasonName = (season = 0) => (season ? `Season ${season}` : 'Specials')
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`

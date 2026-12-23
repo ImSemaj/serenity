@@ -27,6 +27,8 @@ export interface Title {
   resumeMs: number
   watched: boolean
   overview: string
+  /** When it was last played, or 0. */
+  lastPlayed: number
   /** When it, or its newest episode, was added. */
   added: number
   images: Images

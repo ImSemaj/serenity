@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Title } from '../../shared/types'
 import { useApp } from './context'
 
@@ -75,9 +75,28 @@ export function WideCard({ title }: { title: Title }) {
 }
 
 /** A sideways row with arrows, a trackpad or a shift-wheel. */
-export function Row({ heading, action, children, className = '', arrows = 'hover' }: { heading: string; action?: ReactNode; children: ReactNode; className?: string; arrows?: 'always' | 'hover' }) {
+export function Row({ heading, label = String(heading), action, children, className = '', arrows = 'hover', showing }: {
+  heading: ReactNode
+  /** What the arrows scroll, when the heading isn't plain text. */
+  label?: string
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+  arrows?: 'always' | 'hover'
+  /** The `data-id` of a card to have in view from the start. */
+  showing?: string
+}) {
   const strip = useRef<HTMLDivElement>(null)
   const [ends, setEnds] = useState({ start: true, end: false })
+
+  useLayoutEffect(() => {
+    const card = showing && strip.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(showing)}"]`)
+    if (!card || !strip.current) return
+    const { clientWidth, scrollLeft } = strip.current
+    if (card.offsetLeft < scrollLeft || card.offsetLeft + card.offsetWidth > scrollLeft + clientWidth) {
+      strip.current.scrollLeft = card.offsetLeft - parseFloat(getComputedStyle(strip.current).paddingLeft)
+    }
+  }, [showing])
 
   useEffect(() => {
     const element = strip.current
@@ -98,11 +117,11 @@ export function Row({ heading, action, children, className = '', arrows = 'hover
   return (
     <section className={`row ${arrows} ${className}`}>
       <div className="row-head">
-        <h2>{heading}</h2>
+        {typeof heading === 'string' ? <h2>{heading}</h2> : heading}
         {!(ends.start && ends.end) && (
           <>
-            <button className="round arrow" aria-label={`Scroll ${heading} back`} disabled={ends.start} onClick={() => move(-1)}><Icon name="left" /></button>
-            <button className="round arrow" aria-label={`Scroll ${heading} forward`} disabled={ends.end} onClick={() => move(1)}><Icon name="right" /></button>
+            <button className="round arrow" aria-label={`Scroll ${label} back`} disabled={ends.start} onClick={() => move(-1)}><Icon name="left" /></button>
+            <button className="round arrow" aria-label={`Scroll ${label} forward`} disabled={ends.end} onClick={() => move(1)}><Icon name="right" /></button>
           </>
         )}
         {action}

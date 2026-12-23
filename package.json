@@ -1,7 +1,7 @@
 {
   "name": "serenity",
   "productName": "Serenity",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "A clean Jellyfin desktop client that plays through mpv",
   "author": "ImSemaj",

@@ -138,15 +138,19 @@ export class Jellyfin {
       .map(({ Id, Name }) => ({ id: Id, name: Name }))
   }
 
-  /** What's half watched, then the next episode of shows in progress. One card per show. */
+  /** What's half watched and the next episode of shows in progress, mixed by when you last watched. One card per show. */
   async continueWatching(): Promise<Title[]> {
-    const since = new Date(Date.now() - 180 * 86_400_000).toISOString()
-    const [resume, next] = await Promise.all([
+    const since = new Date(Date.now() - 365 * 86_400_000).toISOString()
+    const [resume, next, watched] = await Promise.all([
       this.titles('/UserItems/Resume', { mediaTypes: 'Video', limit: '20' }),
       this.optional(this.titles('/Shows/NextUp', { limit: '20', enableResumable: 'false', nextUpDateCutoff: since })),
+      // Jellyfin doesn't say when a next episode's show was last watched, so its latest watched episode has to.
+      this.optional(this.titles('/Items', { recursive: 'true', includeItemTypes: 'Episode', isPlayed: 'true', sortBy: 'DatePlayed', sortOrder: 'Descending', limit: '200', fields: 'DateCreated', enableImages: 'false' })),
     ])
+    const oldest = watched.at(-1)?.lastPlayed ?? 0
+    const dated = next.map((title) => ({ ...title, lastPlayed: watched.find((episode) => episode.showId === title.showId)?.lastPlayed ?? oldest }))
     const seen = new Set<string>()
-    return [...resume, ...next].filter((title) => {
+    return [...resume, ...dated].sort((a, b) => b.lastPlayed - a.lastPlayed).filter((title) => {
       const id = title.showId ?? title.id
       return !seen.has(id) && seen.add(id)
     })
@@ -299,7 +303,7 @@ interface ItemDto extends ItemImages {
   IndexNumber?: number
   ProductionYear?: number
   RunTimeTicks?: number
-  UserData?: { PlaybackPositionTicks?: number; Played?: boolean }
+  UserData?: { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string }
 }
 
 interface PlaybackInfoDto {
@@ -323,14 +327,21 @@ const toTitle = (item: ItemDto): Title => ({
   resumeMs: toMs(item.UserData?.PlaybackPositionTicks),
   watched: item.UserData?.Played ?? false,
   overview: item.Overview ?? '',
+  lastPlayed: Date.parse(item.UserData?.LastPlayedDate ?? '') || 0,
   added: Date.parse(item.DateLastMediaAdded ?? item.DateCreated ?? '') || 0,
   images: imagesFor(item),
 })
 
-/** The episode in progress, or the one after the last watched, or the first. Specials don't count. */
+/** Carries on from the episode played most recently. Specials don't count. */
 export function upNext(episodes: Title[]): Title | undefined {
   const regular = episodes.filter((episode) => episode.season !== 0)
   const list = regular.length ? regular : episodes
+  const latest = list.reduce<Title | undefined>((best, episode) => (episode.lastPlayed > 0 && episode.lastPlayed >= (best?.lastPlayed ?? 0) ? episode : best), undefined)
+  if (latest) {
+    if (latest.resumeMs > 0 || !latest.watched) return latest
+    const next = list.slice(list.indexOf(latest) + 1).find((episode) => !episode.watched)
+    if (next) return next
+  }
   const started = list.findLast((episode) => episode.resumeMs > 0)
   if (started) return started
   const last = list.findLastIndex((episode) => episode.watched)

@@ -47,6 +47,26 @@ describe('home', () => {
     expect(home.watching.map((title) => title.id)).toEqual(['episode']) // Not episode 8 as well: one card per show.
     expect(home.featured[0]?.images).toMatchObject({ logo: 'serenity-art://image/lantern/Logo/l2' })
   })
+  it('mixes unstarted next episodes in by when the show was last watched', async () => {
+    const at = (day: number) => ({ LastPlayedDate: `2026-12-${day}T20:00:00Z` })
+    const episode = (Id: string, show: string, UserData: object, more = {}) => ({ Id, Type: 'Episode', Name: Id, SeriesName: show, SeriesId: show, UserData, ...more })
+    const busy = await fakeJellyfin({
+      items: [
+        { Id: 'old-movie', Type: 'Movie', Name: 'Old movie', UserData: { PlaybackPositionTicks: 5, ...at(10) } },
+        episode('office', 'office-show', { PlaybackPositionTicks: 5, ...at(22) }),
+        // Dexter: episode 1 watched, episode 2 not started.
+        episode('dexter-1', 'dexter-show', { Played: true, ...at(21) }),
+        episode('dexter-2', 'dexter-show', {}, { nextUp: true }),
+        // Half watched long ago, but the show has moved on since.
+        episode('stale', 'moved-on', { PlaybackPositionTicks: 5, ...at(11) }),
+        episode('moved-1', 'moved-on', { Played: true, ...at(12) }),
+        episode('moved-2', 'moved-on', {}, { nextUp: true }),
+      ],
+    })
+    const watching = await (await signIn(busy.url)).continueWatching()
+    await busy.close()
+    expect(watching.map((title) => title.id)).toEqual(['office', 'dexter-2', 'moved-2', 'old-movie'])
+  })
   it('still opens when one part fails', async () => {
     server.state.brokenPaths = ['/Shows/NextUp', '/UserItems']
     const home = await (await signIn(server.url)).home()
@@ -78,6 +98,11 @@ describe('details', () => {
     expect(upNext([make(1, 1, true), make(1, 2, false, 5000), make(1, 3)])?.id).toBe('1-2')
     expect(upNext([make(1, 1, true), make(1, 2, true)])?.id).toBe('1-1')
     expect(upNext([])).toBeUndefined()
+    // With dates, it carries on from what was played last.
+    const dated = (number: number, lastPlayed: number, watched: boolean, resumeMs = 0) => ({ ...make(1, number, watched, resumeMs), lastPlayed })
+    expect(upNext([dated(1, 5, false, 5000), dated(2, 9, true), dated(3, 0, false)])?.id).toBe('1-3')
+    expect(upNext([dated(1, 9, false, 5000), dated(2, 5, true), dated(3, 0, false)])?.id).toBe('1-1')
+    expect(upNext([dated(1, 5, true), dated(2, 9, false), dated(3, 0, false)])?.id).toBe('1-2') // Opened briefly, so not skipped.
   })
 })
 

@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { activityFor, Discord } from '../src/main/discord'
 import type { NowPlaying, Title } from '../src/shared/types'
 
-const episode: Title = { id: 'e7', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', showId: 'lantern', season: 1, episode: 7, runtimeMs: 1_440_000, resumeMs: 0, watched: false, overview: '', added: 0, images: {} }
-const movie: Title = { id: 'm', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 7_200_000, resumeMs: 0, watched: false, overview: '', added: 0, images: {} }
+const episode: Title = { id: 'e7', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', showId: 'lantern', season: 1, episode: 7, runtimeMs: 1_440_000, resumeMs: 0, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
+const movie: Title = { id: 'm', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 7_200_000, resumeMs: 0, watched: false, overview: '', added: 0, lastPlayed: 0, images: {} }
 const playing = (item: Title, positionMs = 60_000, paused = false): NowPlaying => ({ item, title: item.name, positionMs, durationMs: item.runtimeMs, paused })
 
 let pipe: string

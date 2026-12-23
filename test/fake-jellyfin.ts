@@ -43,11 +43,13 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
   const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[] }
   let cut = false
 
+  const played = (item: FakeItem) => (item.UserData ?? {}) as { Played?: boolean; LastPlayedDate?: string }
   function find(query: URLSearchParams) {
     const types = query.get('includeItemTypes')?.split(',')
     const term = query.get('searchTerm')?.toLowerCase()
     const parent = query.get('parentId')
-    const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent))
+    const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent) && (query.get('isPlayed') === null || String(played(item).Played ?? false) === query.get('isPlayed')))
+    if (query.get('sortBy') === 'DatePlayed') found.sort((a, b) => (played(b).LastPlayedDate ?? '').localeCompare(played(a).LastPlayedDate ?? ''))
     const start = Number(query.get('startIndex') ?? 0)
     return { Items: found.slice(start, start + Number(query.get('limit') ?? 100)), TotalRecordCount: found.length }
   }
@@ -89,9 +91,9 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     if (episodesOf) return json({ Items: items.filter((item) => item.Type === 'Episode' && item.SeriesId === episodesOf) })
     const ancestorsOf = /^\/Items\/([^/]+)\/Ancestors$/.exec(path)?.[1]
     if (ancestorsOf) return json([{ Type: 'Folder', Name: 'media' }, { Type: 'CollectionFolder', Name: views.find((view) => view.Id === items.find((item) => item.Id === ancestorsOf)?.library)?.Name }, { Type: 'AggregateFolder', Name: 'root' }])
-    const played = /^\/UserPlayedItems\/([^/]+)$/.exec(path)?.[1]
-    if (played) {
-      const item = items.find((item) => item.Id === played)
+    const markPlayed = /^\/UserPlayedItems\/([^/]+)$/.exec(path)?.[1]
+    if (markPlayed) {
+      const item = items.find((item) => item.Id === markPlayed)
       if (item) item.UserData = { Played: request.method === 'POST' }
       return json({})
     }
