@@ -42,4 +42,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/Serenity-Setup-*.exe --title "Serenity $GITHUB_REF_NAME" --generate-notes
+        # The release is usually published by hand on GitHub, which is what creates the tag.
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Serenity $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/Serenity-Setup-*.exe --clobber

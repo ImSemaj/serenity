@@ -19,7 +19,7 @@ npm run dev
 | `npm run typecheck` | Checks the types |
 | `npm run dist:win` | Builds the Windows installer into `dist/` |
 
-Every push to `main` builds an installer on GitHub and keeps it for three days. Pushing a tag such as `v0.1.0` attaches it to a release instead.
+Every push to `main` builds an installer on GitHub and keeps it for three days. Publishing a release on GitHub with a new tag such as `v1.0.0` builds the installer and attaches it there, where it stays.
 
 ## Where things are
 
