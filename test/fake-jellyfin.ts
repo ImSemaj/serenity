@@ -21,7 +21,7 @@ export async function fakeJellyfin() {
   let cut = false
 
   const items = [
-    { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
+    { Id: 'episode', Type: 'Episode', Name: 'The river turns', SeriesName: 'Lantern Tide', SeriesId: 'lantern', ParentIndexNumber: 1, IndexNumber: 7, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 120_000_000, Played: false } },
     { Id: 'movie', Type: 'Movie', Name: 'Harrow Pass', ProductionYear: 2024, RunTimeTicks: 300_000_000, UserData: { PlaybackPositionTicks: 0, Played: false } },
     { Id: 'series', Type: 'Series', Name: 'Saltglass', ProductionYear: 2025, UserData: { Played: false } },
   ]
@@ -55,6 +55,8 @@ export async function fakeJellyfin() {
       const external = path.includes('movie') ? [{ Type: 'Subtitle', Index: 4, Codec: 'subrip', IsExternal: true, Language: 'eng', DisplayTitle: 'English' }] : []
       return json({ PlaySessionId: 'session', MediaSources: [{ Id: 'source', MediaStreams: external }] })
     }
+    if (path === '/Items/lantern/RemoteImages') return json({ Images: [{ Url: 'https://image.example.org/lantern.jpg' }] })
+    if (path.endsWith('/RemoteImages')) return json({ Images: [{ Url: `http://${request.headers.host}/private.jpg` }] })
     if (path.includes('/Subtitles/')) {
       response.writeHead(200, { 'Content-Type': 'text/plain' })
       return createReadStream(join(media, 'external.srt')).pipe(response)

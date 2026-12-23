@@ -47,6 +47,12 @@ describe('requests', () => {
     expect(info.url).toContain('static=true')
     expect(JSON.stringify(info)).not.toContain(TOKEN)
   })
+  it('finds a poster anyone can load, and never the server’s own copy', async () => {
+    const client = await signIn(server.url)
+    const [episode] = await client.continueWatching()
+    expect(await client.publicPoster(episode!)).toBe('https://image.example.org/lantern.jpg')
+    expect(await client.publicPoster({ ...episode!, id: 'movie', showId: undefined })).toBeUndefined()
+  })
   it('escapes values in the sign-in header', () => expect(authHeader('a"b', '1')).toContain('DeviceId="a%22b"'))
   it('gives each user their own device ID', () => {
     expect(deviceIdFor('pc', 'james')).toBe(deviceIdFor('pc', 'James'))

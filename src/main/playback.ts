@@ -180,7 +180,7 @@ export class Playback {
   }
 
   private showNow({ title, positionMs, durationMs, paused }: Current) {
-    this.notify({ type: 'playing', now: { title: titleText(title), positionMs, durationMs, paused } })
+    this.notify({ type: 'playing', now: { item: title, title: titleText(title), positionMs, durationMs, paused } })
   }
 }
 

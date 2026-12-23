@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, net, safeStorage, session as electronSession } from 'electron'
 import type { Account, Languages, PlaybackUpdate, Result, Title } from '../shared/types'
+import { Discord, DISCORD_APP_ID } from './discord'
 import { findMpv } from './find-mpv'
 import { type Fetch, FriendlyError, Jellyfin } from './jellyfin'
 import { Mpv } from './mpv'
@@ -21,7 +22,10 @@ const mpv = new Mpv(() => ({
   useConfig: true,
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
+const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
 const playback = new Playback(mpv, (update: PlaybackUpdate) => {
+  if (update.type === 'playing') discord.update(update.now)
+  else if (update.type === 'ended') discord.update(undefined)
   if (window && !window.isDestroyed()) window.webContents.send('playback', update)
 })
 
@@ -151,6 +155,7 @@ if (!app.requestSingleInstanceLock()) {
       .close()
       .catch(() => {})
       .finally(() => {
+        discord.close()
         closed = true
         app.quit()
       })

@@ -145,6 +145,17 @@ export class Jellyfin {
     }
   }
 
+  /**
+   * A poster's public address, from TMDB or whichever source the library uses.
+   * Discord needs a picture anyone can load, and this avoids showing people the server's own address.
+   */
+  async publicPoster(title: Title): Promise<string | undefined> {
+    const id = encodeURIComponent(title.showId ?? title.id)
+    const { Images } = await this.json<{ Images?: { Url?: string }[] }>(`/Items/${id}/RemoteImages?type=Primary&limit=1`)
+    const url = Images?.[0]?.Url
+    return url?.startsWith('https://') && url.length <= 256 && !url.startsWith(this.session.server) ? url : undefined
+  }
+
   reportStart = (progress: Progress) => this.report('/Sessions/Playing', progress)
   reportProgress = (progress: Progress) => this.report('/Sessions/Playing/Progress', progress)
   reportStop = (progress: Progress) => this.report('/Sessions/Playing/Stopped', progress)
@@ -199,6 +210,7 @@ interface ItemDto {
   Type: Title['kind']
   Name: string
   SeriesName?: string
+  SeriesId?: string
   ParentIndexNumber?: number
   IndexNumber?: number
   ProductionYear?: number
@@ -219,6 +231,7 @@ const toTitle = (item: ItemDto): Title => ({
   kind: item.Type,
   name: item.Name,
   show: item.SeriesName ?? '',
+  showId: item.SeriesId,
   season: item.ParentIndexNumber,
   episode: item.IndexNumber,
   year: item.ProductionYear,

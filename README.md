@@ -27,6 +27,7 @@ Every push to `main` builds an installer on GitHub and keeps it for three days. 
 | --- | --- |
 | `src/main` | Everything that touches Jellyfin, mpv or the sign-in |
 | `src/main/playback.ts` | Keeps mpv and Jellyfin in step |
+| `src/main/discord.ts` | Shows what's playing on Discord |
 | `src/preload` | The only door between the page and `src/main` |
 | `src/renderer` | The screens |
 | `test` | Tests, a stand-in Jellyfin server and a short sample video |

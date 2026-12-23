@@ -10,6 +10,7 @@ export interface Title {
   name: string
   /** Show name for an episode, otherwise empty. */
   show: string
+  showId?: string
   season?: number
   episode?: number
   year?: number
@@ -26,6 +27,7 @@ export interface Languages {
 }
 
 export interface NowPlaying {
+  item: Title
   title: string
   positionMs: number
   durationMs: number
