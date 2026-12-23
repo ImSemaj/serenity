@@ -24,6 +24,9 @@ const LANGUAGES: Record<string, Languages> = {
   'tv shows': ENGLISH,
 }
 
+/** Libraries that update AniList from the start, once it's connected. */
+export const syncsAniList = (library: string) => ['anime', 'anime movies'].includes(plain(library))
+
 /** An unknown library keeps the file's own audio, with English subtitles. */
 export const languagesFor = (library?: string): Languages => LANGUAGES[plain(library ?? '')] ?? { audio: '', subtitles: 'eng' }
 

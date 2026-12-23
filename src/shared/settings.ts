@@ -1,4 +1,4 @@
-import { DEFAULTS, languagesFor, plain } from './defaults'
+import { DEFAULTS, languagesFor, plain, syncsAniList } from './defaults'
 import type { Languages, LibraryInfo } from './types'
 
 export type TopRow = 'watching' | 'recent' | 'pick'
@@ -22,6 +22,8 @@ export interface LibrarySettings extends LibraryInfo {
   languages: Languages
   /** How its page is sorted, as last chosen there. */
   sort: Sort
+  /** Finishing something here updates AniList. */
+  anilist: boolean
 }
 
 export interface Settings {
@@ -84,7 +86,7 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
 const sortFrom = (saved?: Sort): Sort => (saved && Object.hasOwn(SORTS, saved.by) ? { by: saved.by, descending: saved.descending === true } : { by: 'name', descending: false })
 
 function librariesFrom(saved: LibrarySettings[], libraries?: LibraryInfo[]): LibrarySettings[] {
-  if (!libraries) return saved.map((library) => ({ ...library, sort: sortFrom(library.sort) }))
+  if (!libraries) return saved.map((library) => ({ ...library, sort: sortFrom(library.sort), anilist: library.anilist ?? syncsAniList(library.name) }))
   // A library that was deleted and made again has a new ID but the same name.
   const match = (library: LibraryInfo) => saved.find(({ id }) => id === library.id) ?? saved.find(({ name }) => plain(name) === plain(library.name))
   const usual = (library: LibraryInfo) => {
@@ -101,6 +103,7 @@ function librariesFrom(saved: LibrarySettings[], libraries?: LibraryInfo[]): Lib
           used: before?.used ?? true,
           languages: before?.languages ?? languagesFor(library.name),
           sort: sortFrom(before?.sort),
+          anilist: before?.anilist ?? syncsAniList(library.name),
           id: library.id,
           name: library.name,
         },

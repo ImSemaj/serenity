@@ -1,9 +1,12 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session as electronSession } from 'electron'
+import { setTimeout as wait } from 'node:timers/promises'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, shell, session as electronSession } from 'electron'
 import { GROUNDS, type Settings, settingsFrom } from '../shared/settings'
 import type { TrackPicks } from '../shared/tracks'
-import type { Account, Browse, PlaybackUpdate, Result, Title } from '../shared/types'
+import type { Account, Browse, PlaybackEvent, Result, Title } from '../shared/types'
+import { AniList, APPROVE_URL } from './anilist'
+import { AnimeIds } from './anime-ids'
 import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
 import { findMpv } from './find-mpv'
@@ -32,12 +35,24 @@ const mpv = new Mpv(() => ({
 }))
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
 let outbox: Outbox
+let aniList: AniList
+/** Finishing something and closing Serenity straight away still has to count. */
+let recording: Promise<void> = Promise.resolve()
 const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate, () => settingsFrom(store.settings))
 
-function sendUpdate(update: PlaybackUpdate) {
+function sendUpdate(update: PlaybackEvent) {
+  if (update.type === 'finished') return void (recording = recordOnAniList(update.title).catch(() => {}))
   if (update.type === 'playing' && settingsFrom(store.settings).discord) discord.update(update.now)
   else if (update.type === 'ended') discord.update(undefined)
   if (window && !window.isDestroyed()) window.webContents.send('playback', update)
+}
+
+async function recordOnAniList(title: Title) {
+  const at = Date.now()
+  if (!jellyfin || !(await aniList.status()).name) return
+  const library = await jellyfin.libraryOf(title)
+  if (!library || !settingsFrom(store.settings, [library]).libraries[0]?.anilist) return
+  await aniList.watched(await jellyfin.describe(title, at))
 }
 
 function signedIn(): Jellyfin {
@@ -150,6 +165,17 @@ handle('stop', async () => {
   return null
 })
 
+handle('anilist', () => aniList.status())
+handle('open-anilist', async () => {
+  await shell.openExternal(APPROVE_URL)
+  return null
+})
+handle('connect-anilist', (code: string) => aniList.connect(code))
+handle('disconnect-anilist', async () => {
+  await aniList.disconnect()
+  return null
+})
+
 handle('choose-mpv', async () => {
   if (!window) return null
   const { filePaths } = await dialog.showOpenDialog(window, {
@@ -216,6 +242,8 @@ if (!app.requestSingleInstanceLock()) {
       decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
     })
     outbox = new Outbox({ read: () => store.unsent, write: (unsent) => store.setUnsent(unsent) }, () => jellyfin, () => sendUpdate({ type: 'caught-up' }))
+    aniList = new AniList({ read: () => store.aniList(), write: (change) => store.setAniList(change) }, new AnimeIds(join(app.getPath('userData'), 'anime-ids.json'), fetchFn), fetchFn, (message) => sendUpdate({ type: 'warning', message }))
+    void aniList.sync() // Anything left from last time.
     protocol.handle(ART_SCHEME, async (request) => {
       const path = artPath(request.url)
       if (!path || !jellyfin) return new Response(null, { status: 404 })
@@ -237,10 +265,12 @@ if (!app.requestSingleInstanceLock()) {
     void playback
       .close()
       .catch(() => {})
+      .then(() => Promise.race([recording, wait(5000)]))
       .then(() => store?.flush())
       .finally(() => {
         discord.close()
         outbox?.close()
+        aniList?.close()
         closed = true
         app.quit()
       })

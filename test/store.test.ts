@@ -30,3 +30,14 @@ it('asks for a new sign-in when the token can’t be read', async () => {
   const other = await Store.open(file, { ...cipher, decrypt: () => Promise.reject(new Error('wrong user')) })
   expect(await other.session()).toBeUndefined()
 })
+
+it('encrypts the AniList code too', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'serenity-')), 'serenity.json')
+  const store = await Store.open(file, cipher)
+  await store.setAniList({ account: { name: 'ImSemaj', token: 'anilist-token' } })
+  await store.setAniList({ last: 'Frieren S1 E1' })
+  expect(await readFile(file, 'utf8')).not.toContain('anilist-token')
+  expect(await (await Store.open(file, cipher)).aniList()).toEqual({ account: { name: 'ImSemaj', token: 'anilist-token' }, pending: [], last: 'Frieren S1 E1' })
+  await store.setAniList({ account: undefined })
+  expect((await store.aniList()).account).toBeUndefined()
+})

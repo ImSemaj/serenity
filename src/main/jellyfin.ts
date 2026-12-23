@@ -4,7 +4,8 @@ import type { Settings, SortBy } from '../shared/settings'
 import type { Browse, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
 import type { Track } from '../shared/tracks'
 import { artUrl, imagesFor, type ItemImages } from './art'
-import { nextEpisode, type Segment } from './follow'
+import type { Watched } from './anime-ids'
+import { countEpisodes, nextEpisode, type Segment } from './follow'
 import { fileFrom, type SourceDto } from './media-file'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -263,6 +264,24 @@ export class Jellyfin {
     return (Items ?? []).flatMap(({ Type, StartTicks, EndTicks }) => (kinds[Type] ? [{ kind: kinds[Type], startMs: toMs(StartTicks), endMs: toMs(EndTicks) }] : []))
   }
 
+  /** Everything needed to find a title on AniList. */
+  async describe(title: Title, at: number): Promise<Watched> {
+    const [item, episodes] = await Promise.all([this.item(title.showId ?? title.id), title.showId ? this.episodes(title.showId) : []])
+    const ids = Object.fromEntries(Object.entries(item.ProviderIds ?? {}).map(([provider, id]) => [provider.toLowerCase(), id]))
+    const number = (id?: string | null) => Number(id) || undefined
+    return {
+      name: title.kind === 'Episode' ? `${title.show}${title.season ? ` S${title.season}` : ''} E${title.episode}` : title.name,
+      kind: title.kind === 'Episode' ? 'Episode' : 'Movie',
+      at,
+      anilist: number(ids.anilist),
+      tvdb: number(ids.tvdb),
+      tmdb: number(ids.tmdb),
+      imdb: ids.imdb ?? undefined,
+      season: title.season,
+      ...countEpisodes(episodes, title),
+    }
+  }
+
   async setWatched(id: string, watched: boolean) {
     await this.call(`/UserPlayedItems/${encodeURIComponent(id)}?userId=${this.session.userId}`, { method: watched ? 'POST' : 'DELETE' })
   }
@@ -408,6 +427,7 @@ interface FullItemDto extends ItemDto {
   CommunityRating?: number
   CriticRating?: number
   Genres?: string[]
+  ProviderIds?: Record<string, string | null>
   Studios?: { Name?: string }[]
   People?: { Id: string; Name: string; Role?: string; Type?: string; PrimaryImageTag?: string }[]
   MediaSources?: SourceDto[]

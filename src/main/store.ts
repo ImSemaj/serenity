@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Settings } from '../shared/settings'
+import type { AniListState } from './anilist'
+import type { Watched } from './anime-ids'
 import type { Session } from './jellyfin'
 import type { Unsent } from './outbox'
 
@@ -23,6 +25,7 @@ interface Saved {
   window?: WindowPlace
   mpvPath?: string
   settings?: Partial<Settings>
+  aniList?: { name?: string; encryptedToken?: string; pending?: Watched[]; last?: string }
   /** Positions Jellyfin hasn't accepted yet. */
   unsent?: Unsent[]
   session?: Omit<Session, 'token'> & { encryptedToken: string }
@@ -69,6 +72,19 @@ export class Store {
 
   async setSettings(settings: Settings) {
     this.data = { ...this.data, settings }
+    await this.write()
+  }
+
+  async aniList(): Promise<AniListState> {
+    const { name, encryptedToken, pending = [], last } = this.data.aniList ?? {}
+    const token = encryptedToken && (await this.cipher.decrypt(Buffer.from(encryptedToken, 'base64')).catch(() => undefined))
+    return { account: name && token ? { name, token } : undefined, pending, last }
+  }
+
+  async setAniList(change: Partial<AniListState>) {
+    const secret = change.account && (await this.cipher.encrypt(change.account.token)).toString('base64')
+    const { account, ...rest } = change
+    this.data = { ...this.data, aniList: { ...this.data.aniList, ...rest, ...('account' in change && { name: account?.name, encryptedToken: secret }) } }
     await this.write()
   }
 

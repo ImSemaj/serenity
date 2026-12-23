@@ -189,6 +189,9 @@ kbd { font: inherit; font-weight: 600; min-width: 28px; text-align: center; padd
 .mini-row > div { display: flex; gap: 1%; overflow: hidden; }
 .mini-row > div > span { position: relative; flex: none; border-radius: 5px; overflow: hidden; background: rgb(255 255 255 / .07); }
 
+.code { display: flex; flex-wrap: wrap; gap: 8px; }
+.code input { width: clamp(240px, 17vw, 520px); height: 44px; padding: 0 16px; border-radius: 12px; background: rgb(255 255 255 / .13); }
+
 /* Messages */
 .message { padding: 26vh var(--edge); display: grid; justify-items: start; gap: 14px; }
 .message h1 { font-size: 2em; font-weight: 600; line-height: 1.1; }

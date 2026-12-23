@@ -19,6 +19,10 @@ const api: SerenityApi = {
   play: (title, fromStart, picks) => ipcRenderer.invoke('play', title, fromStart, picks),
   playNext: () => ipcRenderer.invoke('play-next'),
   stop: () => ipcRenderer.invoke('stop'),
+  aniList: () => ipcRenderer.invoke('anilist'),
+  openAniList: () => ipcRenderer.invoke('open-anilist'),
+  connectAniList: (code) => ipcRenderer.invoke('connect-anilist', code),
+  disconnectAniList: () => ipcRenderer.invoke('disconnect-anilist'),
   chooseMpv: () => ipcRenderer.invoke('choose-mpv'),
   onPlayback: (listener) => {
     const receive = (_event: IpcRendererEvent, update: PlaybackUpdate) => listener(update)

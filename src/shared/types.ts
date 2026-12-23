@@ -124,6 +124,9 @@ export type PlaybackUpdate =
   | { type: 'caught-up' }
   | { type: 'warning'; message: string }
 
+/** What playback tells the main process. The page doesn't need to hear about finished titles. */
+export type PlaybackEvent = PlaybackUpdate | { type: 'finished'; title: Title }
+
 export type ErrorCode = 'mpv-missing' | 'signed-out' | 'missing'
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string; code?: ErrorCode }
 
@@ -149,6 +152,13 @@ export interface SerenityApi {
   /** Marks this episode finished and starts the next. */
   playNext(): Promise<Result<null>>
   stop(): Promise<Result<null>>
+  /** The AniList account in use, what it last recorded, and how much is waiting to be sent. */
+  aniList(): Promise<Result<{ name?: string; last?: string; waiting: number }>>
+  /** Opens AniList's approval page in the browser. */
+  openAniList(): Promise<Result<null>>
+  /** Takes the code from that page. */
+  connectAniList(code: string): Promise<Result<string>>
+  disconnectAniList(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void
 }

@@ -1,8 +1,8 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { chooseTracks, CODES, type Track, type TrackPicks } from '../shared/tracks'
-import type { Languages, PlaybackUpdate, Title } from '../shared/types'
+import type { Languages, PlaybackEvent, Title } from '../shared/types'
 import type { Settings } from '../shared/settings'
-import { languagesAfter, type Segment, segmentAt } from './follow'
+import { isFinished, languagesAfter, type Segment, segmentAt } from './follow'
 import { FriendlyError, type Jellyfin, type PlayInfo, type Progress } from './jellyfin'
 import type { Mpv, MpvEvent } from './mpv'
 import type { Outbox } from './outbox'
@@ -52,7 +52,7 @@ export class Playback {
   constructor(
     private readonly mpv: Mpv,
     private readonly outbox: Pick<Outbox, 'send'>,
-    private readonly notify: (update: PlaybackUpdate) => void,
+    private readonly notify: (update: PlaybackEvent) => void,
     private readonly settings: () => Pick<Settings, 'autoplay' | 'intros'>,
     private readonly progressEveryMs = PROGRESS_EVERY_MS,
   ) {
@@ -297,6 +297,7 @@ export class Playback {
     this.current = undefined
     clearInterval(this.timer)
     this.showButton('')
+    if (current.loaded && isFinished(current.positionMs, current.durationMs, current.segments)) this.notify({ type: 'finished', title: current.title })
     if (!following) this.closeWindow()
     const saved = current.loaded ? await Promise.race([this.outbox.send(current.jellyfin, progressOf(current), current.queue), wait(SAVE_WAIT_MS, false)]) : undefined
     const place = saved === false ? 'Your place is saved on this PC, and goes to Jellyfin when it’s back.' : problem && saved ? 'Your place was saved.' : ''

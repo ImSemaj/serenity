@@ -6,7 +6,7 @@ import { Jellyfin } from '../src/main/jellyfin'
 import { Mpv } from '../src/main/mpv'
 import { Outbox, type Unsent } from '../src/main/outbox'
 import { Playback } from '../src/main/playback'
-import type { Languages, PlaybackUpdate, Title } from '../src/shared/types'
+import type { Languages, PlaybackEvent, Title } from '../src/shared/types'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
 
 // These run against the real mpv, because staying in step with it is the whole point.
@@ -22,7 +22,7 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
   let jellyfin: Jellyfin
   let mpv: Mpv
   let playback: Playback
-  let updates: PlaybackUpdate[]
+  let updates: PlaybackEvent[]
   let outbox: Outbox
   let unsent: Unsent[]
   let useConfig: boolean
@@ -131,6 +131,7 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(last().kind).toBe('stop')
     expect(last().seconds).toBeGreaterThanOrEqual(6.9)
     expect(ended()).toEqual({ type: 'ended', problem: undefined })
+    expect(updates.some((update) => update.type === 'finished')).toBe(false)
   })
 
   it('saves the last position when mpv crashes, then plays again', async () => {
@@ -167,6 +168,7 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(last()).toMatchObject({ kind: 'stop' })
     expect(last().seconds).toBeGreaterThanOrEqual(29.9)
     expect(server.reports.filter((report) => report.kind === 'stop')).toHaveLength(1)
+    expect(updates.filter((update) => update.type === 'finished')).toMatchObject([{ title: { id: 'episode' } }])
   })
 
   it('carries on by itself after a brief drop', async () => {
