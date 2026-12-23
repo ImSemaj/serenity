@@ -59,11 +59,13 @@ export function WideCard({ title }: { title: Title }) {
   const { play } = useApp()
   const name = title.kind === 'Episode' ? title.show : title.name
   const left = Math.max(0, title.runtimeMs - title.resumeMs)
+  // An episode's own picture comes first, because that's where custom title cards are.
+  const picture = title.kind === 'Episode' ? (title.images.still ?? title.images.backdrop) : (title.images.backdrop ?? title.images.still)
   return (
     <button className="card wide" onClick={() => play(title)} aria-label={`${title.resumeMs ? 'Resume' : 'Play'} ${name}, ${title.kind === 'Episode' ? place(title) : ''}`}>
       <span className="frame">
         <span className="fallback">{name}</span>
-        <Art src={title.images.backdrop ?? title.images.still} width={600} />
+        <Art src={picture} width={600} />
         {title.resumeMs > 0 && title.runtimeMs > 0 && <span className="bar"><span style={{ width: `${(100 * title.resumeMs) / title.runtimeMs}%` }} /></span>}
       </span>
       <span className="caption">
