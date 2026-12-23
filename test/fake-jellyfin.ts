@@ -59,7 +59,7 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent) && (query.get('isPlayed') === null || String(played(item).Played ?? false) === query.get('isPlayed')))
     if (query.get('sortBy') === 'DatePlayed') found.sort((a, b) => (played(b).LastPlayedDate ?? '').localeCompare(played(a).LastPlayedDate ?? ''))
     const genre = query.get('genreIds')
-    if (genre) found.splice(0, found.length, ...found.filter((item) => (item.Genres as string[] | undefined)?.some((name) => genreId(name) === genre)))
+    if (genre) found.splice(0, found.length, ...found.filter((item) => (item.Genres as string[] | undefined)?.some((name) => genre.split(',').includes(genreId(name)))))
     const field = { SortName: 'Name', DateLastContentAdded: 'DateCreated', ProductionYear: 'ProductionYear', CommunityRating: 'CommunityRating', Runtime: 'RunTimeTicks' }[query.get('sortBy')?.split(',')[0] ?? '']
     if (field) {
       const way = query.get('sortOrder')?.startsWith('Desc') ? -1 : 1

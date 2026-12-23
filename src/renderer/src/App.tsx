@@ -93,6 +93,11 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
     if (next.source !== settings.source || used(next) !== used(settings)) void loadHome()
   }
 
+  function changeSort(library: string | undefined, sort: Sort) {
+    setTrail([...trail.slice(0, -1), { at: 'library', library }])
+    void changeSettings(library ? { libraries: settings!.libraries.map((each) => (each.id === library ? { ...each, sort } : each)) } : { sort })
+  }
+
   useEffect(() => {
     if (settings) document.documentElement.style.setProperty('--size', String(SCALES[settings.size]))
   }, [settings])
@@ -102,8 +107,9 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
       window.serenity.onPlayback((update) => {
         if (update.type === 'playing') return setNow(update.now)
         if (update.type === 'warning') return setNotice({ text: update.message })
+        if (update.type === 'caught-up') return setVersion((version) => version + 1)
         setNow(undefined)
-        if (update.problem) setNotice({ text: update.problem })
+        if (update.problem) setNotice({ text: update.problem, retry: update.retry })
         setVersion((version) => version + 1)
       }),
     [],
@@ -144,7 +150,8 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
           if (!next) return setNotice({ text: `${title.name} has no episodes yet.` })
         }
         const result = await window.serenity.play(next, fromStart, picks)
-        if (!result.ok) fail(result)
+        if (!result.ok && result.code) fail(result)
+        else if (!result.ok) setNotice({ text: result.message, retry: { title: fromStart ? { ...next, resumeMs: 0 } : next, picks } })
       },
       changed: () => setVersion((version) => version + 1),
       fail,
@@ -185,7 +192,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
       {trail.map((page, depth) => (
         <Activity key={`${depth} ${page.at} ${page.at === 'details' ? page.id : ''}`} mode={page === screen ? 'visible' : 'hidden'}>
           {page.at === 'home' && <HomePage home={home} problem={homeProblem} onRetry={() => void loadHome()} />}
-          {page.at === 'library' && <LibraryPage library={page.library} sort={page.sort} onChoose={(library) => setTrail([...trail.slice(0, -1), { ...page, library }])} onSort={(sort) => void changeSettings({ sort })} />}
+          {page.at === 'library' && <LibraryPage library={page.library} sort={page.sort} onChoose={(library) => setTrail([...trail.slice(0, -1), { at: 'library', library }])} onSort={(sort) => changeSort(page.library, sort)} />}
           {page.at === 'settings' && <SettingsPage account={account} home={home} onChange={(change) => void changeSettings(change)} onSignOut={() => void signOut()} />}
           {page.at === 'search' && <LibraryPage term={page.term} />}
           {page.at === 'details' && <DetailsPage id={page.id} preview={page.title} onBack={back} />}
@@ -196,6 +203,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
         {notice && (
           <div className="toast" role="alert">
             <span>{notice.text}</span>
+            {notice.retry && <button className="dark" onClick={() => actions.play(notice.retry!.title, false, notice.retry!.picks)}>Try again</button>}
             {notice.chooseMpv && <button className="dark" onClick={() => void chooseMpv()}>Choose mpv</button>}
             <button className="plain" onClick={() => setNotice(undefined)}>Dismiss</button>
           </div>

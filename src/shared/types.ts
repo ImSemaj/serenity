@@ -1,3 +1,4 @@
+import type { Genre } from './genres'
 import type { Settings, Sort } from './settings'
 import type { MediaFile, TrackPicks } from './tracks'
 
@@ -83,7 +84,7 @@ export interface Browse {
   /** Every library when missing. */
   library?: string
   sort: Sort
-  /** A genre's ID. */
+  /** A genre's ID, as `genres` gives it. */
   genre?: string
   unwatched: boolean
 }
@@ -108,12 +109,20 @@ export interface NowPlaying {
   paused: boolean
 }
 
+/** What to play again, from where it stopped. */
+export interface Retry {
+  title: Title
+  picks?: TrackPicks
+}
+
 export type PlaybackUpdate =
   | { type: 'playing'; now: NowPlaying }
-  | { type: 'ended'; problem?: string }
+  | { type: 'ended'; problem?: string; retry?: Retry }
+  /** A position from earlier has reached Jellyfin. */
+  | { type: 'caught-up' }
   | { type: 'warning'; message: string }
 
-export type ErrorCode = 'mpv-missing' | 'signed-out'
+export type ErrorCode = 'mpv-missing' | 'signed-out' | 'missing'
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string; code?: ErrorCode }
 
 export interface SerenityApi {
@@ -127,7 +136,7 @@ export interface SerenityApi {
   home(): Promise<Result<Home>>
   /** One screenful at a time, from the given place on. */
   browse(browse: Browse, start: number): Promise<Result<Page>>
-  genres(library?: string): Promise<Result<{ id: string; name: string }[]>>
+  genres(library?: string): Promise<Result<Genre[]>>
   search(term: string): Promise<Result<Title[]>>
   details(id: string): Promise<Result<Details>>
   similar(id: string): Promise<Result<Title[]>>

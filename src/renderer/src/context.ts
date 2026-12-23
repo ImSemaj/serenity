@@ -1,10 +1,11 @@
 import { createContext, use } from 'react'
 import type { Settings, Sort } from '../../shared/settings'
 import type { TrackPicks } from '../../shared/tracks'
-import type { Title } from '../../shared/types'
+import type { Retry, Title } from '../../shared/types'
 
 export interface Notice {
   text: string
+  retry?: Retry
   chooseMpv?: boolean
 }
 

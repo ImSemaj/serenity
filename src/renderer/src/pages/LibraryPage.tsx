@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Genre } from '../../../shared/genres'
 import { SORTS, type Sort, type SortBy } from '../../../shared/settings'
 import type { Title } from '../../../shared/types'
 import { useApp } from '../context'
 import { Icon, Poster } from '../parts'
 
 /** A library, everything, or search results when there is a search term. */
-export function LibraryPage({ library: chosen, sort: startSort, term, onChoose, onSort }: {
+export function LibraryPage({ library: chosen, sort: visitSort, term, onChoose, onSort }: {
   library?: string
   sort?: Sort
   term?: string
@@ -15,8 +16,10 @@ export function LibraryPage({ library: chosen, sort: startSort, term, onChoose, 
   const { fail, settings } = useApp()
   const { libraries } = settings
   const searching = term !== undefined
-  const [sort, setSort] = useState(startSort ?? settings.sort)
-  const [genres, setGenres] = useState<{ id: string; name: string }[]>([])
+  // Each library remembers its own. A sort that came with the visit wins until you change it.
+  const { by, descending } = visitSort ?? libraries.find(({ id }) => id === chosen)?.sort ?? settings.sort
+  const sort = useMemo<Sort>(() => ({ by, descending }), [by, descending])
+  const [genres, setGenres] = useState<Genre[]>([])
   const [genre, setGenre] = useState<string>()
   const [unwatched, setUnwatched] = useState(false)
   const [titles, setTitles] = useState<Title[]>()
@@ -81,10 +84,7 @@ export function LibraryPage({ library: chosen, sort: startSort, term, onChoose, 
     return () => observer.disconnect()
   }, [searching, titles, total, load])
 
-  function changeSort(next: Sort) {
-    setSort(next)
-    onSort?.(next)
-  }
+  const changeSort = (next: Sort) => onSort?.(next)
 
   const heading = searching ? `Results for “${term.trim()}”` : (libraries.find(({ id }) => id === chosen)?.name ?? (chosen ? '' : 'Everything'))
   return (

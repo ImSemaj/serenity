@@ -2,7 +2,7 @@
 
 A clean Jellyfin desktop client that plays through mpv. Built for one person, one server and Windows first.
 
-**Where it is:** steps 1 to 5 of the build spec. It has the home screen, details, libraries, search, settings and playback through mpv. The full set of playback error handling comes next.
+**Where it is:** steps 1 to 6 of the build spec. Everything planned for v1 is in, and the v1 release comes next.
 
 ## Run it
 
@@ -27,6 +27,7 @@ Every push to `main` builds an installer on GitHub and keeps it for three days. 
 | --- | --- |
 | `src/main` | Everything that touches Jellyfin, mpv or the sign-in |
 | `src/main/playback.ts` | Keeps mpv and Jellyfin in step |
+| `src/main/outbox.ts` | Keeps your place safe while the server is down |
 | `src/main/discord.ts` | Shows what's playing on Discord |
 | `src/main/art.ts` | Loads pictures without telling the page the server address |
 | `src/preload` | The only door between the page and `src/main` |

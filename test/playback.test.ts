@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findMpv } from '../src/main/find-mpv'
 import { Jellyfin } from '../src/main/jellyfin'
 import { Mpv } from '../src/main/mpv'
+import { Outbox, type Unsent } from '../src/main/outbox'
 import { Playback } from '../src/main/playback'
 import type { Languages, PlaybackUpdate, Title } from '../src/shared/types'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
@@ -20,6 +21,8 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
   let mpv: Mpv
   let playback: Playback
   let updates: PlaybackUpdate[]
+  let outbox: Outbox
+  let unsent: Unsent[]
   let useConfig: boolean
 
   const until = (check: () => unknown, timeout = 15_000) => vi.waitFor(() => { if (!check()) throw new Error('still waiting') }, { timeout, interval: 25 })
@@ -37,10 +40,13 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     updates = []
     useConfig = false
     mpv = new Mpv(() => ({ path: path!, useConfig, extraArgs: ['--vo=null', '--ao=null'] }))
-    playback = new Playback(mpv, (update) => updates.push(update), 1000)
+    unsent = []
+    outbox = new Outbox({ read: () => unsent, write: async (list) => void (unsent = list) }, () => jellyfin, () => updates.push({ type: 'caught-up' }), 300)
+    playback = new Playback(mpv, outbox, (update) => updates.push(update), 1000)
   })
   afterEach(async () => {
     await playback.close()
+    outbox.close()
     await server.close()
   })
 
@@ -131,7 +137,9 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     await until(ended)
     expect(last()).toMatchObject({ kind: 'stop', itemId: 'episode' })
     expect(last().seconds).toBeGreaterThanOrEqual(5.9)
-    expect(ended()).toMatchObject({ problem: 'mpv closed unexpectedly. Your place was saved.' })
+    expect(ended()).toMatchObject({ problem: 'mpv closed unexpectedly. Your place was saved.', retry: { title: { id: 'episode' } } })
+    const update = ended()
+    expect(update?.type === 'ended' && update.retry!.title.resumeMs).toBeGreaterThanOrEqual(5900)
 
     await playback.play(jellyfin, movie, anime, 0)
     await until(() => last().itemId === 'movie' && last().kind !== 'stop')
@@ -174,12 +182,20 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(ended()).toMatchObject({ problem: expect.stringContaining('dropped') })
   })
 
-  it('says so when Jellyfin can’t save the position', async () => {
+  it('keeps the position on the PC until Jellyfin is back', async () => {
     await playback.play(jellyfin, episode, anime, 5000)
     await until(() => position() >= 6)
     server.state.failReports = true
     await playback.stop()
-    expect(ended()).toEqual({ type: 'ended', problem: 'Jellyfin didn’t answer, so your place may be a little behind.' })
+    expect(ended()).toEqual({ type: 'ended', problem: 'Your place is saved on this PC, and goes to Jellyfin when it’s back.' })
+    expect(outbox.placeOf(jellyfin, 'episode')).toBeGreaterThanOrEqual(5900)
+    expect(JSON.stringify(unsent)).not.toContain(TOKEN)
+
+    server.state.failReports = false
+    await until(() => updates.some((update) => update.type === 'caught-up'))
+    expect(last()).toMatchObject({ kind: 'stop', itemId: 'episode' })
+    expect(last().seconds).toBeGreaterThanOrEqual(5.9)
+    expect(unsent).toEqual([])
   })
 
   it('keeps the token out of the address and the command line', async () => {

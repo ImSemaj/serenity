@@ -19,7 +19,7 @@ it('comes back exactly as it was saved', () => {
   const changed: Settings = {
     ...first,
     topRows: [first.topRows[2]!, { ...first.topRows[0]!, shown: false }, first.topRows[1]!],
-    libraries: first.libraries.toReversed().map((library, index) => ({ ...library, shown: index % 2 === 0, used: index > 2, languages: { audio: 'kor', subtitles: 'off' } })),
+    libraries: first.libraries.toReversed().map((library, index) => ({ ...library, shown: index % 2 === 0, used: index > 2, languages: { audio: 'kor', subtitles: 'off' }, sort: { by: index % 2 ? 'year' : 'added', descending: index > 4 } })),
     source: 'random', rotateSeconds: 0, background: 'black', sort: { by: 'rating', descending: true }, size: 'large', useMpvConfig: false, discord: false,
   }
   const saved = JSON.parse(JSON.stringify(settingsFrom(changed)))

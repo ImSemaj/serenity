@@ -9,6 +9,7 @@ import { Discord, DISCORD_APP_ID } from './discord'
 import { findMpv } from './find-mpv'
 import { type Fetch, FriendlyError, Jellyfin } from './jellyfin'
 import { Mpv } from './mpv'
+import { Outbox } from './outbox'
 import { Playback } from './playback'
 import { shadeOf } from './shade'
 import { Store } from './store'
@@ -29,11 +30,14 @@ const mpv = new Mpv(() => ({
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
-const playback = new Playback(mpv, (update: PlaybackUpdate) => {
+let outbox: Outbox
+const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate)
+
+function sendUpdate(update: PlaybackUpdate) {
   if (update.type === 'playing' && settingsFrom(store.settings).discord) discord.update(update.now)
   else if (update.type === 'ended') discord.update(undefined)
   if (window && !window.isDestroyed()) window.webContents.send('playback', update)
-})
+}
 
 function signedIn(): Jellyfin {
   if (!jellyfin) throw new FriendlyError('Sign in to Jellyfin first.', 'signed-out')
@@ -88,6 +92,7 @@ handle('about', async () => ({ version: app.getVersion(), mpvPath: await locateM
 
 handle('home', async () => {
   const client = signedIn()
+  await outbox.flush(client) // So Continue watching has the right positions.
   return client.home(settingsFrom(store.settings, await client.libraries())) // Fails clearly when the server is off.
 })
 handle('browse', (browse: Browse, start: number) => signedIn().browse(browse, start))
@@ -126,9 +131,11 @@ async function locateMpv(): Promise<string> {
 handle('play', async (title: Title, fromStart: boolean, picks?: TrackPicks) => {
   const client = signedIn()
   if (!(await locateMpv())) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
+  await outbox.flush(client)
+  const startMs = fromStart ? 0 : (outbox.placeOf(client, title.id) ?? title.resumeMs)
   const library = await client.libraryOf(title).catch(() => undefined)
   const languages = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
-  await playback.play(client, title, languages, fromStart ? 0 : title.resumeMs, picks)
+  await playback.play(client, title, languages, startMs, picks)
   return null
 })
 
@@ -202,6 +209,7 @@ if (!app.requestSingleInstanceLock()) {
       encrypt: (text) => safeStorage.encryptStringAsync(text),
       decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
     })
+    outbox = new Outbox({ read: () => store.unsent, write: (unsent) => store.setUnsent(unsent) }, () => jellyfin, () => sendUpdate({ type: 'caught-up' }))
     protocol.handle(ART_SCHEME, async (request) => {
       const path = artPath(request.url)
       if (!path || !jellyfin) return new Response(null, { status: 404 })
@@ -226,6 +234,7 @@ if (!app.requestSingleInstanceLock()) {
       .then(() => store?.flush())
       .finally(() => {
         discord.close()
+        outbox?.close()
         closed = true
         app.quit()
       })

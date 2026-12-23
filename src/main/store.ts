@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Settings } from '../shared/settings'
 import type { Session } from './jellyfin'
+import type { Unsent } from './outbox'
 
 export interface Cipher {
   encrypt(text: string): Promise<Buffer>
@@ -22,6 +23,8 @@ interface Saved {
   window?: WindowPlace
   mpvPath?: string
   settings?: Partial<Settings>
+  /** Positions Jellyfin hasn't accepted yet. */
+  unsent?: Unsent[]
   session?: Omit<Session, 'token'> & { encryptedToken: string }
 }
 
@@ -66,6 +69,15 @@ export class Store {
 
   async setSettings(settings: Settings) {
     this.data = { ...this.data, settings }
+    await this.write()
+  }
+
+  get unsent() {
+    return this.data.unsent ?? []
+  }
+
+  async setUnsent(unsent: Unsent[]) {
+    this.data = { ...this.data, unsent }
     await this.write()
   }
 

@@ -18,6 +18,8 @@ export interface LibrarySettings extends LibraryInfo {
   /** Feeds the media bar, Recently added and Can't decide? */
   used: boolean
   languages: Languages
+  /** How its page is sorted, as last chosen there. */
+  sort: Sort
 }
 
 export interface Settings {
@@ -28,7 +30,7 @@ export interface Settings {
   /** 0 keeps the media bar still. */
   rotateSeconds: number
   background: Background
-  /** How library pages are sorted, as last chosen there. */
+  /** How the page with every library is sorted. */
   sort: Sort
   size: Size
   useMpvConfig: boolean
@@ -64,15 +66,17 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
     rotateSeconds: ROTATIONS.includes(saved.rotateSeconds!) ? saved.rotateSeconds! : DEFAULTS.rotateSeconds,
     // Before 0.4 this was a switch called matchColors.
     background: Object.hasOwn(GROUNDS, saved.background ?? '') ? saved.background! : saved.matchColors === false ? 'dark' : 'artwork',
-    sort: Object.hasOwn(SORTS, saved.sort?.by ?? '') ? { by: saved.sort!.by, descending: flag(saved.sort!.descending, false) } : { by: 'name', descending: false },
+    sort: sortFrom(saved.sort),
     size: Object.hasOwn(SCALES, saved.size ?? '') ? saved.size! : 'medium',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),
   }
 }
 
+const sortFrom = (saved?: Sort): Sort => (saved && Object.hasOwn(SORTS, saved.by) ? { by: saved.by, descending: saved.descending === true } : { by: 'name', descending: false })
+
 function librariesFrom(saved: LibrarySettings[], libraries?: LibraryInfo[]): LibrarySettings[] {
-  if (!libraries) return saved
+  if (!libraries) return saved.map((library) => ({ ...library, sort: sortFrom(library.sort) }))
   // A library that was deleted and made again has a new ID but the same name.
   const match = (library: LibraryInfo) => saved.find(({ id }) => id === library.id) ?? saved.find(({ name }) => plain(name) === plain(library.name))
   const usual = (library: LibraryInfo) => {
@@ -88,6 +92,7 @@ function librariesFrom(saved: LibrarySettings[], libraries?: LibraryInfo[]): Lib
           shown: before?.shown ?? usual(library) < DEFAULTS.rows.length,
           used: before?.used ?? true,
           languages: before?.languages ?? languagesFor(library.name),
+          sort: sortFrom(before?.sort),
           id: library.id,
           name: library.name,
         },

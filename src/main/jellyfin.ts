@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { type Genre, mergeGenres } from '../shared/genres'
 import type { Settings, SortBy } from '../shared/settings'
 import type { Browse, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
 import type { Track } from '../shared/tracks'
@@ -185,10 +186,10 @@ export class Jellyfin {
   }
 
   /** The genres found in one library, or in all of them. */
-  async genres(library?: string): Promise<{ id: string; name: string }[]> {
+  async genres(library?: string): Promise<Genre[]> {
     const params = new URLSearchParams({ userId: this.session.userId, includeItemTypes: 'Movie,Series', sortBy: 'SortName', enableImages: 'false', ...(library && { parentId: library }) })
     const { Items } = await this.json<{ Items?: { Id: string; Name: string }[] }>(`/Genres?${params}`)
-    return (Items ?? []).map(({ Id, Name }) => ({ id: Id, name: Name }))
+    return mergeGenres((Items ?? []).map(({ Id, Name }) => ({ id: Id, name: Name })))
   }
 
   async search(term: string): Promise<Title[]> {
@@ -235,6 +236,10 @@ export class Jellyfin {
   async similar(id: string): Promise<Title[]> {
     const titles = await this.titles(`/Items/${encodeURIComponent(id)}/Similar`, { limit: '20' })
     return titles.filter(({ kind }) => kind !== 'Episode')
+  }
+
+  async title(id: string): Promise<Title> {
+    return toTitle(await this.item(id))
   }
 
   private item(id: string) {
@@ -348,6 +353,7 @@ export class Jellyfin {
       ...(body !== undefined && { body: JSON.stringify(body) }),
     })
     if (response.status === 401) throw new FriendlyError('Jellyfin signed you out. Sign in again.', 'signed-out')
+    if (response.status === 404) throw new FriendlyError('Jellyfin can’t find that. It may have been deleted.', 'missing')
     if (!response.ok) throw new FriendlyError(`Jellyfin returned an error (${response.status}).`)
     return response
   }

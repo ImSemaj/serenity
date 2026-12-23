@@ -1,11 +1,14 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import { chooseTracks, CODES, type Track, type TrackPicks } from '../shared/tracks'
 import type { Languages, PlaybackUpdate, Title } from '../shared/types'
 import type { Jellyfin, PlayInfo, Progress } from './jellyfin'
 import type { Mpv, MpvEvent } from './mpv'
+import type { Outbox } from './outbox'
 
 interface Current {
   title: Title
   info: PlayInfo
+  picks?: TrackPicks
   /** What to play from the file, when Jellyfin knows what's in it. */
   chosen?: { audio?: Track; subtitles?: Track }
   jellyfin: Jellyfin
@@ -20,6 +23,8 @@ interface Current {
 }
 
 export const PROGRESS_EVERY_MS = 10_000
+/** The position is safe on disk by then, so a server that doesn't answer shouldn't hold anything up. */
+const SAVE_WAIT_MS = 3000
 
 /** Keeps mpv and Jellyfin in step while a title plays. */
 export class Playback {
@@ -32,6 +37,7 @@ export class Playback {
 
   constructor(
     private readonly mpv: Mpv,
+    private readonly outbox: Pick<Outbox, 'send'>,
     private readonly notify: (update: PlaybackUpdate) => void,
     private readonly progressEveryMs = PROGRESS_EVERY_MS,
   ) {
@@ -58,7 +64,7 @@ export class Playback {
       await this.mpv.set('pause', false)
 
       const current: Current = {
-        title, info, chosen, jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        title, info, picks, chosen, jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
       }
       this.current = current
       const reply = (await this.mpv.command('loadfile', info.url, 'replace')) as { playlist_entry_id?: number } | null
@@ -158,14 +164,8 @@ export class Playback {
   }
 
   /** Resolves to whether Jellyfin accepted the update. */
-  private report(current: Current, kind: 'reportStart' | 'reportProgress' | 'reportStop'): Promise<boolean> {
-    const progress: Progress = {
-      itemId: current.title.id,
-      sourceId: current.info.sourceId,
-      playSessionId: current.info.playSessionId,
-      positionMs: current.positionMs,
-      paused: current.paused,
-    }
+  private report(current: Current, kind: 'reportStart' | 'reportProgress'): Promise<boolean> {
+    const progress = progressOf(current)
     // A missed update is fine while playing: the next one carries the newest position.
     const sent = current.queue.then(() => current.jellyfin[kind](progress)).then(
       () => true,
@@ -181,15 +181,21 @@ export class Playback {
     if (!current) return
     this.current = undefined
     clearInterval(this.timer)
-    const saved = current.loaded ? await this.report(current, 'reportStop') : undefined
-    const place = saved === false ? 'Jellyfin didn’t answer, so your place may be a little behind.' : problem && saved ? 'Your place was saved.' : ''
-    this.notify({ type: 'ended', problem: [problem, place].filter(Boolean).join(' ') || undefined })
+    const saved = current.loaded ? await Promise.race([this.outbox.send(current.jellyfin, progressOf(current), current.queue), wait(SAVE_WAIT_MS, false)]) : undefined
+    const place = saved === false ? 'Your place is saved on this PC, and goes to Jellyfin when it’s back.' : problem && saved ? 'Your place was saved.' : ''
+    this.notify({
+      type: 'ended',
+      problem: [problem, place].filter(Boolean).join(' ') || undefined,
+      ...(problem && { retry: { title: { ...current.title, resumeMs: current.positionMs }, picks: current.picks } }),
+    })
   }
 
   private showNow({ title, positionMs, durationMs, paused }: Current) {
     this.notify({ type: 'playing', now: { item: title, title: titleText(title), positionMs, durationMs, paused } })
   }
 }
+
+const progressOf = ({ title, info, positionMs, paused }: Current): Progress => ({ itemId: title.id, sourceId: info.sourceId, playSessionId: info.playSessionId, positionMs, paused })
 
 /** mpv counts each kind of track in the file from 1. Separate subtitle files aren't in it. */
 function trackNumber(tracks: Track[], track?: Track): number | undefined {
