@@ -1,0 +1,75 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import type { Session } from './jellyfin'
+
+export interface Cipher {
+  encrypt(text: string): Promise<Buffer>
+  decrypt(data: Buffer): Promise<string>
+}
+
+interface Saved {
+  installId: string
+  mpvPath?: string
+  session?: Omit<Session, 'token'> & { encryptedToken: string }
+}
+
+/** Settings on disk. The sign-in token is encrypted; the password is never saved. */
+export class Store {
+  private constructor(
+    private readonly file: string,
+    private readonly cipher: Cipher,
+    private data: Saved,
+  ) {}
+
+  static async open(file: string, cipher: Cipher): Promise<Store> {
+    let data: Partial<Saved> = {}
+    try {
+      data = JSON.parse(await readFile(file, 'utf8'))
+    } catch {
+      // First launch, or an unreadable file: start fresh.
+    }
+    const store = new Store(file, cipher, { ...data, installId: data.installId ?? randomUUID() })
+    if (!data.installId) await store.write()
+    return store
+  }
+
+  get installId() {
+    return this.data.installId
+  }
+
+  get mpvPath() {
+    return this.data.mpvPath
+  }
+
+  async setMpvPath(mpvPath: string) {
+    this.data = { ...this.data, mpvPath }
+    await this.write()
+  }
+
+  async session(): Promise<Session | undefined> {
+    if (!this.data.session) return undefined
+    const { encryptedToken, ...session } = this.data.session
+    try {
+      return { ...session, token: await this.cipher.decrypt(Buffer.from(encryptedToken, 'base64')) }
+    } catch {
+      return undefined // Saved under another Windows account: sign in again.
+    }
+  }
+
+  async saveSession(session: Session | undefined) {
+    if (session) {
+      const { token, ...rest } = session
+      this.data = { ...this.data, session: { ...rest, encryptedToken: (await this.cipher.encrypt(token)).toString('base64') } }
+    } else {
+      this.data = { ...this.data, session: undefined }
+    }
+    await this.write()
+  }
+
+  private async write() {
+    await mkdir(dirname(this.file), { recursive: true })
+    await writeFile(`${this.file}.new`, JSON.stringify(this.data, null, 2))
+    await rename(`${this.file}.new`, this.file)
+  }
+}

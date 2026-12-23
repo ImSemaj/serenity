@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findMpv } from '../src/main/find-mpv'
+import { Jellyfin } from '../src/main/jellyfin'
+import { Mpv } from '../src/main/mpv'
+import { Playback } from '../src/main/playback'
+import type { Languages, PlaybackUpdate, Title } from '../src/shared/types'
+import { fakeJellyfin, TOKEN } from './fake-jellyfin'
+
+// These run against the real mpv, because staying in step with it is the whole point.
+const path = process.env.MPV_PATH ?? (await findMpv())
+if (!path && process.env.CI) throw new Error('mpv is missing, so playback would go untested')
+
+const episode: Title = { id: 'episode', kind: 'Episode', name: 'The river turns', show: 'Lantern Tide', season: 1, episode: 7, runtimeMs: 30_000, resumeMs: 12_000, watched: false }
+const movie: Title = { id: 'movie', kind: 'Movie', name: 'Harrow Pass', show: '', year: 2024, runtimeMs: 30_000, resumeMs: 0, watched: false }
+const anime: Languages = { audio: 'jpn', subtitles: 'eng' }
+
+describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
+  let server: Awaited<ReturnType<typeof fakeJellyfin>>
+  let jellyfin: Jellyfin
+  let mpv: Mpv
+  let playback: Playback
+  let updates: PlaybackUpdate[]
+
+  const until = (check: () => unknown, timeout = 15_000) => vi.waitFor(() => { if (!check()) throw new Error('still waiting') }, { timeout, interval: 25 })
+  const kinds = () => server.reports.map((report) => report.kind)
+  const last = () => server.reports.at(-1)!
+  const ended = () => updates.find((update) => update.type === 'ended')
+  const position = () => {
+    const now = updates.findLast((update) => update.type === 'playing')
+    return now?.type === 'playing' ? now.now.positionMs / 1000 : -1
+  }
+
+  beforeEach(async () => {
+    server = await fakeJellyfin()
+    jellyfin = await Jellyfin.signIn(server.url, 'james', 'right', 'install', '0.1.0', fetch)
+    updates = []
+    mpv = new Mpv(() => ({ path: path!, useConfig: false, extraArgs: ['--vo=null', '--ao=null'] }))
+    playback = new Playback(mpv, (update) => updates.push(update), 1000)
+  })
+  afterEach(async () => {
+    await playback.close()
+    await server.close()
+  })
+
+  it('resumes where it stopped, with the chosen languages', async () => {
+    await playback.play(jellyfin, episode, anime, 12_000)
+    await until(() => position() >= 13)
+    expect(server.reports[0]).toMatchObject({ kind: 'start', itemId: 'episode', seconds: 12 })
+
+    const tracks = (await mpv.command('get_property', 'track-list')) as { type: string; lang: string; selected: boolean; codec: string }[]
+    expect(tracks.find((track) => track.type === 'audio' && track.selected)?.lang).toBe('jpn')
+    expect(tracks.find((track) => track.type === 'sub' && track.selected)).toMatchObject({ lang: 'eng', codec: 'ass' })
+  })
+
+  it('turns subtitles off when asked', async () => {
+    await playback.play(jellyfin, episode, { audio: 'eng', subtitles: 'off' }, 0)
+    await until(() => position() >= 0)
+    expect(await mpv.command('get_property', 'sid')).toBe(false)
+  })
+
+  it('adds subtitles that are separate files', async () => {
+    await playback.play(jellyfin, movie, { audio: '', subtitles: 'eng' }, 0)
+    await until(() => server.requests.some((request) => request.includes('/Subtitles/')))
+    await vi.waitFor(async () => {
+      const tracks = (await mpv.command('get_property', 'track-list')) as { external: boolean }[]
+      expect(tracks.some((track) => track.external)).toBe(true)
+    })
+  })
+
+  it('reports as it plays, and at once on pause and seek', async () => {
+    await playback.play(jellyfin, episode, anime, 0)
+    await until(() => kinds().filter((kind) => kind === 'progress').length >= 3)
+
+    await mpv.set('pause', true)
+    await until(() => last().paused)
+    await mpv.command('seek', 20, 'absolute+exact')
+    await until(() => Math.abs(last().seconds - 20) < 0.5)
+  })
+
+  it('saves the last position when mpv is closed by hand', async () => {
+    await playback.play(jellyfin, episode, anime, 5000)
+    await until(() => position() >= 7)
+    await mpv.command('quit').catch(() => {})
+    await until(ended)
+    expect(last().kind).toBe('stop')
+    expect(last().seconds).toBeGreaterThanOrEqual(6.9)
+    expect(ended()).toEqual({ type: 'ended', problem: undefined })
+  })
+
+  it('saves the last position when mpv crashes, then plays again', async () => {
+    await playback.play(jellyfin, episode, anime, 5000)
+    await until(() => position() >= 6)
+    const pid = (await mpv.command('get_property', 'pid')) as number
+    process.kill(pid, 'SIGKILL')
+    await until(ended)
+    expect(last()).toMatchObject({ kind: 'stop', itemId: 'episode' })
+    expect(last().seconds).toBeGreaterThanOrEqual(5.9)
+    expect(ended()).toMatchObject({ problem: 'mpv closed unexpectedly. Your place was saved.' })
+
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(() => last().itemId === 'movie' && last().kind !== 'stop')
+  })
+
+  it('stops the first title before starting the second', async () => {
+    await playback.play(jellyfin, episode, anime, 5000)
+    await until(() => position() >= 6)
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(() => server.reports.some((report) => report.itemId === 'movie' && report.kind === 'progress'))
+
+    const switched = server.reports.findIndex((report) => report.itemId === 'movie')
+    expect(server.reports[switched - 1]).toMatchObject({ kind: 'stop', itemId: 'episode' })
+    expect(server.reports[switched]).toMatchObject({ kind: 'start', seconds: 0 })
+    expect(server.reports.slice(switched).every((report) => report.itemId === 'movie' && report.seconds < 5)).toBe(true)
+  })
+
+  it('reports the full length when a title plays to the end', async () => {
+    await playback.play(jellyfin, episode, anime, 28_000)
+    await until(ended)
+    expect(last()).toMatchObject({ kind: 'stop' })
+    expect(last().seconds).toBeGreaterThanOrEqual(29.9)
+    expect(server.reports.filter((report) => report.kind === 'stop')).toHaveLength(1)
+  })
+
+  it('carries on by itself after a brief drop', async () => {
+    server.state.cutStreamAfter = 400_000
+    await playback.play(jellyfin, movie, anime, 20_000)
+    await until(ended, 20_000)
+    expect(last().seconds).toBeGreaterThanOrEqual(29.9)
+  })
+
+  it('never marks a title finished because the server went down', async () => {
+    server.state.cutStreamAfter = 150_000
+    server.state.staysDown = true
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(ended, 35_000)
+    expect(last().kind).toBe('stop')
+    expect(last().seconds).toBeLessThan(25)
+    expect(ended()).toMatchObject({ problem: expect.stringContaining('dropped') })
+  })
+
+  it('says so when Jellyfin can’t save the position', async () => {
+    await playback.play(jellyfin, episode, anime, 5000)
+    await until(() => position() >= 6)
+    server.state.failReports = true
+    await playback.stop()
+    expect(ended()).toEqual({ type: 'ended', problem: 'Jellyfin didn’t answer, so your place may be a little behind.' })
+  })
+
+  it('keeps the token out of the address and the command line', async () => {
+    await playback.play(jellyfin, episode, anime, 0)
+    await until(() => position() >= 0)
+    expect(await mpv.command('get_property', 'path')).not.toContain(TOKEN)
+    expect(server.requests.join('\n')).not.toContain(TOKEN)
+  })
+})
+
+it('asks for mpv when the chosen file won’t run', async () => {
+  const mpv = new Mpv(() => ({ path: 'definitely-not-mpv', useConfig: false }))
+  await expect(mpv.ensure()).rejects.toMatchObject({ code: 'mpv-missing' })
+})

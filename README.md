@@ -1,0 +1,34 @@
+# Serenity
+
+A clean Jellyfin desktop client that plays through mpv. Built for one person, one server and Windows first.
+
+**Where it is:** step 1 of the build spec, the playback test. It signs in, finds titles, plays them in mpv and keeps the position in step with Jellyfin. The real home screen comes later.
+
+## Run it
+
+Needs Node 24 and [mpv](https://mpv.io/installation/).
+
+```
+npm ci
+npm run dev
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Runs the tests, including playback against the real mpv |
+| `npm run typecheck` | Checks the types |
+| `npm run dist:win` | Builds the Windows installer into `dist/` |
+
+Every push to `main` builds an installer on GitHub and keeps it for three days. Pushing a tag such as `v0.1.0` attaches it to a release instead.
+
+## Where things are
+
+| Folder | Holds |
+| --- | --- |
+| `src/main` | Everything that touches Jellyfin, mpv or the sign-in |
+| `src/main/playback.ts` | Keeps mpv and Jellyfin in step |
+| `src/preload` | The only door between the page and `src/main` |
+| `src/renderer` | The screens |
+| `test` | Tests, a stand-in Jellyfin server and a short sample video |
+
+The sign-in token is encrypted by Windows and never reaches the page, the command line or a web address. The password is never saved. Server addresses and tokens don't belong in this repo.
