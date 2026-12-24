@@ -9,8 +9,11 @@ files:
 extraResources:
   - from: resources/serenity.lua
     to: serenity.lua
+  - from: build/icons/256x256.png
+    to: icon.png
 win:
   target: nsis
+  icon: build/icon.ico
   artifactName: Serenity-Setup-${version}.${ext}
 nsis:
   oneClick: true
@@ -18,6 +21,7 @@ nsis:
   deleteAppDataOnUninstall: false
 linux:
   target: AppImage
+  icon: build/icons
   category: AudioVideo
   syncDesktopName: true
   artifactName: Serenity-${version}.${ext}

@@ -235,6 +235,8 @@ function createWindow() {
     minHeight: 540,
     backgroundColor: GROUNDS[settingsFrom(store.settings).background] ?? GROUNDS.dark,
     autoHideMenuBar: true,
+    // Windows takes the icon from the app itself.
+    ...(process.platform === 'linux' && { icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build/icons/256x256.png') }),
     show: false,
     // The artwork runs to the top edge, with Windows' own buttons on top of it.
     titleBarStyle: 'hidden',

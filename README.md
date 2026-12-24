@@ -49,6 +49,7 @@ To get updates, Serenity needs a GitHub key that can only read this repo. Settin
 | `src/shared/defaults.ts` | Which libraries start with a home row, and their languages |
 | `src/shared/tracks.ts` | Decides which audio and subtitles play |
 | `src/shared/settings.ts` | Every setting, its default and how saved ones are read back |
+| `build` | The app icon. `icon.svg` is the drawing, and `icon-small.svg` the simpler one for 40 pixels and under |
 | `.github/attach.sh` | Adds the built apps to a release |
 | `test` | Tests, a stand-in Jellyfin server and a short sample video |
 
