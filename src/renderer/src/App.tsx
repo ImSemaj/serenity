@@ -147,6 +147,7 @@ function Shell({ account, onSignedOut }: { account: Account; onSignedOut: () => 
   const actions = useMemo<Actions>(
     () => ({
       open: (title) => go({ at: 'details', id: title.kind === 'Episode' ? (title.showId ?? title.id) : title.id, title }),
+      openEpisode: (episode) => go({ at: 'details', id: episode.id, title: episode }),
       openLibrary: (library, sort) => go({ at: 'library', library, sort }),
       play: async (title, fromStart = false, picks) => {
         setNotice(undefined)

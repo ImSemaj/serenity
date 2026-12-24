@@ -62,15 +62,18 @@ input::placeholder { color: rgb(255 255 255 / .75); }
 .poster, .frame { position: relative; display: block; overflow: hidden; border-radius: 10px; background: rgb(255 255 255 / .07); }
 .poster { width: var(--poster); aspect-ratio: 2 / 3; }
 .card .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .35s, scale .5s cubic-bezier(.2, .7, .2, 1); }
-.card:hover .art { scale: 1.04; }
+.poster:hover .art, .frame:hover .art { scale: 1.04; }
 .fallback { position: absolute; inset: auto 8% 8%; text-align: center; font-weight: 600; text-wrap: balance; }
 .wide { width: calc(var(--size) * clamp(230px, 17.4vw, 598px)); }
-.frame { aspect-ratio: 16 / 9; }
+.frame { width: 100%; aspect-ratio: 16 / 9; }
 .bar { display: block; height: 5px; background: rgb(0 0 0 / .45); }
 .bar > span { display: block; height: 100%; background: #fff; }
 .frame .bar { position: absolute; inset: auto 0 0; }
 .caption { display: flex; justify-content: space-between; gap: 16px; padding-top: 10px; font-weight: 400; }
-.caption strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { min-width: 0; max-width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.name:hover { text-decoration: underline; text-underline-offset: .2em; }
+.name.second { display: block; font-weight: 400; color: rgb(255 255 255 / .78); }
+.name.second:hover { color: #fff; }
 .caption span { flex: none; color: rgb(255 255 255 / .78); }
 
 /* Media bar */
@@ -126,6 +129,7 @@ p.facts { padding: 0; }
 .details .media-bar { height: auto; min-height: clamp(560px, 26vw, 900px); display: flex; align-items: flex-end; }
 .details .hero { position: relative; left: 0; bottom: 0; width: min(100%, 1240px); padding: 100px var(--edge) 34px; }
 .details .media-bar + .episodes { padding: 6px 0 clamp(8px, .6vw, 20px); }
+.episode-title { font-size: 1.7em; text-wrap: balance; }
 .tracks { display: grid; gap: 10px; justify-items: start; }
 .track-line { display: flex; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 2 * var(--edge) - 14px); align-items: center; gap: 10px 20px; }
 .track-line select { max-width: min(100%, 24em); text-overflow: ellipsis; background-color: rgb(255 255 255 / .16); }
@@ -148,7 +152,7 @@ p.facts { padding: 0; }
 .episodes .row-head { align-items: flex-start; }
 .episodes .chips { flex: 1; margin: 0; }
 .episodes .wide { width: calc(var(--size) * clamp(230px, 15.2vw, 523px)); }
-.episodes .caption strong { white-space: normal; text-wrap: balance; }
+.episodes .caption .name { white-space: normal; text-wrap: balance; }
 .no-episodes { padding: 16px var(--edge); }
 
 /* Settings */

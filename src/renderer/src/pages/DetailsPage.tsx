@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { Art, Icon, Logo, minutes, place, Poster, Row, useShade } from '../parts'
 
 export function DetailsPage({ id, preview, onBack }: { id: string; preview: Title; onBack: () => void }) {
-  const { play, changed, fail, version, settings } = useApp()
+  const { open, play, changed, fail, version, settings } = useApp()
   const [details, setDetails] = useState<Details>()
   const [season, setSeason] = useState<number>()
   /** A show takes a second click, because marking every episode loses your place in it. */
@@ -24,12 +24,16 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
     return () => void (current = false)
   }, [id, version, fail])
 
+  // A show opened from one of its episodes has that episode as its preview, so the ID has to match too.
+  const isEpisode = preview.kind === 'Episode' && preview.id === id
+
   useEffect(() => {
+    if (isEpisode) return
     let current = true
     // An extra, so the page is fine without it.
     void window.serenity.similar(id).then((result) => current && result.ok && setSimilar(result.value))
     return () => void (current = false)
-  }, [id])
+  }, [id, isEpisode])
 
   // The clicked card already knows most of this, so the page never flashes empty.
   const title = details?.title ?? preview
@@ -57,18 +61,20 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
         <div className="shade-down" />
         <div className="hero">
           <Logo title={title} />
+          {isEpisode && <h2 className="episode-title">{title.name}</h2>}
           <p className="facts">
             {[
+              isEpisode && place(title),
               title.year,
               details?.certificate,
-              title.kind === 'Movie' && title.runtimeMs > 0 && minutes(title.runtimeMs),
+              (title.kind === 'Movie' || isEpisode) && title.runtimeMs > 0 && minutes(title.runtimeMs),
               title.kind === 'Series' && seasons.filter(Boolean).length > 0 && count(seasons.filter(Boolean).length, 'season'),
               ...(details?.genres.slice(0, 3) ?? []),
             ].filter(Boolean).join(', ') || '\u00a0'}
             {details?.score !== undefined && <span className="score" title="Audience score out of 10"><Icon name="star" size={18} />{details.score.toFixed(1)}</span>}
             {details?.critics !== undefined && <span className="score">{Math.round(details.critics)}% from critics</span>}
           </p>
-          {title.kind !== 'Episode' && title.overview && <p className="overview long">{title.overview}</p>}
+          {(title.kind !== 'Episode' || isEpisode) && title.overview && <p className="overview long">{title.overview}</p>}
           <div className="buttons">
             {next && (
               <button className="solid big" onClick={() => play(next, false, picks)}>
@@ -78,6 +84,7 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
             )}
             {next && next.resumeMs > 0 && <button className="soft big" onClick={() => play(next, true, picks)}>Start over</button>}
             {details && <button className="soft big" aria-pressed={title.watched} onClick={() => void setWatched(!title.watched)} onBlur={() => setAsking(false)}>{asking ? `Mark every episode ${title.watched ? 'unwatched' : 'watched'}?` : title.watched ? 'Watched' : 'Mark watched'}</button>}
+            {isEpisode && title.showId && <button className="soft big" onClick={() => open(title)}>All episodes</button>}
             <button className="soft big" onClick={onBack}>Back</button>
           </div>
           {details?.file && <Tracks file={details.file} languages={languages ?? { audio: '', subtitles: 'eng' }} picks={picks} onPick={(pick) => setPicks({ ...picks, ...pick })} />}
@@ -162,20 +169,20 @@ const CastMember = ({ person: { name, role, photo } }: { person: Person }) => (
 )
 
 function EpisodeCard({ episode }: { episode: Title }) {
-  const { play } = useApp()
+  const { openEpisode, play } = useApp()
   const started = episode.resumeMs > 0 && episode.runtimeMs > 0
   const state = started ? `${minutes(episode.runtimeMs - episode.resumeMs)} left` : episode.watched ? 'Watched' : episode.runtimeMs > 0 ? minutes(episode.runtimeMs) : ''
   return (
-    <button className="card wide" data-id={episode.id} title={episode.name} onClick={() => play(episode)}>
-      <span className="frame">
+    <div className="card wide" data-id={episode.id}>
+      <button className="frame" aria-label={`${started ? 'Resume' : 'Play'} ${place(episode)}, ${episode.name}`} onClick={() => play(episode)}>
         <Art src={episode.images.still ?? episode.images.backdrop} width={520} />
         {started && <span className="bar"><span style={{ width: `${(100 * episode.resumeMs) / episode.runtimeMs}%` }} /></span>}
-      </span>
-      <span className="caption">
-        <strong>{episode.episode !== undefined && `${episode.episode}. `}{episode.name}</strong>
+      </button>
+      <div className="caption">
+        <button className="name" title={episode.name} onClick={() => openEpisode(episode)}>{episode.episode !== undefined && `${episode.episode}. `}{episode.name}</button>
         <span>{state}</span>
-      </span>
-    </button>
+      </div>
+    </div>
   )
 }
 

@@ -70,21 +70,23 @@ export function Poster({ title }: { title: Title }) {
 export const widePicture = ({ kind, images }: Title) => (kind === 'Episode' ? (images.still ?? images.backdrop) : (images.backdrop ?? images.still))
 
 export function WideCard({ title }: { title: Title }) {
-  const { play, settings } = useApp()
-  const name = title.kind === 'Episode' ? title.show : title.name
+  const { open, openEpisode, play, settings } = useApp()
+  const episode = title.kind === 'Episode'
+  const name = episode ? title.show : title.name
   const left = Math.max(0, title.runtimeMs - title.resumeMs)
   return (
-    <button className="card wide" onClick={() => play(title)} aria-label={`${title.resumeMs ? 'Resume' : 'Play'} ${name}, ${title.kind === 'Episode' ? place(title) : ''}`}>
-      <span className="frame">
+    <div className="card wide">
+      <button className="frame" onClick={() => play(title)} aria-label={`${title.resumeMs ? 'Resume' : 'Play'} ${name}${episode ? `, ${place(title)}` : ''}`}>
         <span className="fallback">{name}</span>
         <Art src={widePicture(title)} width={600 * SCALES[settings.size]} />
         {title.resumeMs > 0 && title.runtimeMs > 0 && <span className="bar"><span style={{ width: `${(100 * title.resumeMs) / title.runtimeMs}%` }} /></span>}
-      </span>
-      <span className="caption">
-        <strong>{name}</strong>
-        <span>{title.kind === 'Episode' ? place(title) : title.resumeMs > 0 ? `${minutes(left)} left` : minutes(left)}</span>
-      </span>
-    </button>
+      </button>
+      <div className="caption">
+        <button className="name" title={name} onClick={() => open(title)}>{name}</button>
+        <span>{episode ? place(title) : title.resumeMs > 0 ? `${minutes(left)} left` : minutes(left)}</span>
+      </div>
+      {episode && <button className="name second" title={title.name} onClick={() => openEpisode(title)}>{title.name}</button>}
+    </div>
   )
 }
 

@@ -12,7 +12,10 @@ export interface Notice {
 }
 
 export interface Actions {
+  /** An episode opens its show. */
   open(title: Title): void
+  /** The episode's own page. */
+  openEpisode(episode: Title): void
   /** Everything when no library is given. A sort given here is only for this visit. */
   openLibrary(library?: string, sort?: Sort): void
   /** A show plays its next episode. */
