@@ -70,24 +70,31 @@ export class Playback {
       const chosen = tracks.some((track) => track.kind === 'audio') ? chooseTracks(tracks, languages, picks) : undefined
       await this.finish({ following: true })
       onStart?.()
-      await this.mpv.ensure()
+      const start = async () => {
+        await this.mpv.ensure()
 
-      await this.mpv.set('start', startMs > 0 ? (startMs / 1000).toFixed(3) : 'none')
-      await this.mpv.set('force-media-title', titleText(title))
-      await this.mpv.set('alang', CODES[languages.audio] ?? [])
-      await this.mpv.set('slang', CODES[languages.subtitles] ?? [])
-      await this.mpv.set('aid', trackNumber(tracks, chosen?.audio) ?? 'auto')
-      await this.mpv.set('sid', chosen ? (trackNumber(tracks, chosen.subtitles) ?? 'no') : languages.subtitles === 'off' ? 'no' : 'auto')
-      await this.mpv.set('pause', false)
+        await this.mpv.set('start', startMs > 0 ? (startMs / 1000).toFixed(3) : 'none')
+        await this.mpv.set('force-media-title', titleText(title))
+        await this.mpv.set('alang', CODES[languages.audio] ?? [])
+        await this.mpv.set('slang', CODES[languages.subtitles] ?? [])
+        await this.mpv.set('aid', trackNumber(tracks, chosen?.audio) ?? 'auto')
+        await this.mpv.set('sid', chosen ? (trackNumber(tracks, chosen.subtitles) ?? 'no') : languages.subtitles === 'off' ? 'no' : 'auto')
+        await this.mpv.set('pause', false)
 
-      const current: Current = {
-        title, info, picks, languages, chosen, subtitled: chosen?.subtitles?.external === false, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        const current: Current = {
+          title, info, picks, languages, chosen, subtitled: chosen?.subtitles?.external === false, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        }
+        this.current = current
+        // Sent over the pipe so the token never shows in an address or a command line. mpv splits lists at commas, unless they're escaped.
+        const reply = (await this.mpv.load(info.url, { 'http-header-fields': `Authorization: ${jellyfin.authorization}`.replaceAll(',', '\\,') })) as { playlist_entry_id?: number } | null
+        current.entry = reply?.playlist_entry_id
+        this.checkLoaded()
       }
-      this.current = current
-      // Sent over the pipe so the token never shows in an address or a command line. mpv splits lists at commas, unless they're escaped.
-      const reply = (await this.mpv.load(info.url, { 'http-header-fields': `Authorization: ${jellyfin.authorization}`.replaceAll(',', '\\,') })) as { playlist_entry_id?: number } | null
-      current.entry = reply?.playlist_entry_id
-      this.checkLoaded()
+      // An mpv that was just closed can still look open for a moment, so it gets one more try with a new one.
+      await start().catch((error) => {
+        if (error instanceof FriendlyError) throw error
+        return start()
+      })
     })
   }
 

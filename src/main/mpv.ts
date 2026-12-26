@@ -55,6 +55,8 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   private quitting?: Promise<void>
   /** The options mpv was started with. */
   private startedWith = ''
+  /** It said it's closing. It still answers for a moment, but wouldn't play anything. */
+  private closing = false
   /** The subtitle scale mpv started with, which mpv.conf can change. */
   private ownSubtitleScale = 1
   private nextId = 1
@@ -69,7 +71,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
     if (this.quitting) return this.quitting.then(() => this.ensure())
     const { subtitleScale: _, ...fixed } = this.options()
     const wanted = JSON.stringify(fixed)
-    if (this.socket && !this.socket.destroyed && this.startedWith === wanted) return Promise.resolve()
+    if (this.socket && !this.socket.destroyed && !this.closing && this.startedWith === wanted) return Promise.resolve()
     this.starting ??= this.quit()
       .then(() => this.start())
       .then(() => void (this.startedWith = wanted))
@@ -149,6 +151,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
       { stdio: 'ignore', windowsHide: false, env: systemEnv() },
     )
     this.process = child
+    this.closing = false
 
     let failure: Error | undefined
     child.once('error', (error) => (failure = error))
@@ -201,6 +204,7 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
       return // mpv can send a broken line when a file name isn't valid text.
     }
     if (message.event) {
+      if (message.event === 'shutdown' || (message.event === 'end-file' && message.reason === 'quit')) this.closing = true
       this.emit('event', message)
       return
     }

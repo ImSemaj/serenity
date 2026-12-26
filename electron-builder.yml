@@ -11,6 +11,8 @@ extraResources:
     to: serenity.lua
   - from: build/icons/256x256.png
     to: icon.png
+  - from: resources/licenses.txt
+    to: licenses.txt
 win:
   target: nsis
   extraResources:

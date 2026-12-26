@@ -11,8 +11,8 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dist:win": "npm run build && node build/get-mpv.mjs && electron-builder --win --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never"
+    "dist:win": "npm run build && node build/notices.mjs && node build/get-mpv.mjs && electron-builder --win --publish never",
+    "dist:linux": "npm run build && node build/notices.mjs && electron-builder --linux --publish never"
   },
   "devDependencies": {
     "@fontsource-variable/albert-sans": "5.3.1",

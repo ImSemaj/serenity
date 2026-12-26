@@ -240,6 +240,25 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(unsent).toEqual([])
   })
 
+  it('plays the next thing straight after mpv is closed', async () => {
+    // It can also go without a word.
+    const closing = () => new Promise<void>((resolve) => {
+      mpv.once('exit', () => resolve())
+      mpv.on('event', ({ event, reason }) => event === 'end-file' && reason === 'quit' && resolve())
+    })
+    for (let round = 1; round <= 8; round++) {
+      updates.length = 0
+      await playback.play(jellyfin, episode, anime, 0)
+      await until(() => position() >= 0)
+      const closed = closing()
+      mpv.command('quit').catch(() => {})
+      await closed // It can still answer for a few milliseconds.
+    }
+    updates.length = 0
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(() => position() >= 1)
+  })
+
   describe('tracks changed in a show', () => {
     const remembered = () => updates.filter((update) => update.type === 'languages')
     const start = async (languages = anime, startMs = 0) => {
