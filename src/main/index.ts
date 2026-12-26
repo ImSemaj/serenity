@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import electronUpdater from 'electron-updater'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, shell, session as electronSession } from 'electron'
-import { GROUNDS, type Settings, settingsFrom } from '../shared/settings'
+import { GROUNDS, type Settings, settingsFrom, SUBTITLE_SCALES } from '../shared/settings'
 import type { TrackPicks } from '../shared/tracks'
 import type { Account, Browse, PlaybackEvent, Result, Title } from '../shared/types'
 import { AniList, APPROVE_URL } from './anilist'
@@ -32,6 +32,7 @@ let mpvPath = ''
 const mpv = new Mpv(() => ({
   path: mpvPath,
   useConfig: settingsFrom(store.settings).useMpvConfig,
+  subtitleScale: SUBTITLE_SCALES[settingsFrom(store.settings).subtitleSize],
   script: join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'serenity.lua'),
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
@@ -103,7 +104,9 @@ handle('sign-out', async () => {
 
 handle('settings', async () => settingsFrom(store.settings, await jellyfin?.libraries().catch(() => undefined)))
 handle('save-settings', async (settings: Settings) => {
+  const before = settingsFrom(store.settings).subtitleSize
   await store.setSettings(settingsFrom(settings))
+  if (settings.subtitleSize !== before) await mpv.scaleSubtitles().catch(() => {}) // Shows right away in what's playing.
   if (!settings.discord) discord.close() // Clears the status right away.
   updates.settingChanged()
   return null

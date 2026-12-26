@@ -142,6 +142,9 @@ export function SettingsPage({ account, home, update, onChange, onSignOut }: Pro
                   <Option label="Play the next episode" help="Starts when the current one ends."><Switch label="Play the next episode" on={settings.autoplay} onFlip={(autoplay) => onChange({ autoplay })} /></Option>
                   <Option label="Intros and recaps" help="Needs the Intro Skipper plugin on your server."><Choice options={INTROS} value={settings.intros} onChoose={(intros) => onChange({ intros })} /></Option>
                 </Group>
+                <Group title="Subtitles">
+                  <Option label="Size" help="Large is mpv’s usual size. Signs in anime keep the size they were made at."><Choice options={SIZES} value={settings.subtitleSize} onChoose={(subtitleSize) => onChange({ subtitleSize })} /></Option>
+                </Group>
                 <Group title="mpv">
                   <Option label="Location" help={about && (about.mpvPath || 'mpv wasn’t found on this PC.')}><button className="soft" onClick={() => void chooseMpv()}>Choose mpv</button></Option>
                   <Option label="Use my mpv.conf" help="Subtitle styling, scaling and shaders come from your own file. A change starts with the next title you play.">

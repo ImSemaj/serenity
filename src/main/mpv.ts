@@ -35,6 +35,8 @@ export interface MpvOptions {
   path: string
   /** Use the person's own mpv.conf. */
   useConfig: boolean
+  /** Multiplies mpv's own subtitle size. Changing it doesn't need a restart. */
+  subtitleScale?: number
   extraArgs?: string[]
   /** Serenity's own script, which draws the button. */
   script?: string
@@ -53,6 +55,8 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   private quitting?: Promise<void>
   /** The options mpv was started with. */
   private startedWith = ''
+  /** The subtitle scale mpv started with, which mpv.conf can change. */
+  private ownSubtitleScale = 1
   private nextId = 1
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 
@@ -63,7 +67,8 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
   /** Starts mpv, or starts it again if its options have changed. Call it between titles. */
   ensure(): Promise<void> {
     if (this.quitting) return this.quitting.then(() => this.ensure())
-    const wanted = JSON.stringify(this.options())
+    const { subtitleScale: _, ...fixed } = this.options()
+    const wanted = JSON.stringify(fixed)
     if (this.socket && !this.socket.destroyed && this.startedWith === wanted) return Promise.resolve()
     this.starting ??= this.quit()
       .then(() => this.start())
@@ -84,6 +89,11 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
 
   set(name: string, value: unknown) {
     return this.command('set_property', name, value)
+  }
+
+  /** Call after the setting changes. Not called between titles, so a size changed with mpv's own keys lasts until mpv closes. */
+  async scaleSubtitles() {
+    if (this.socket && !this.socket.destroyed) await this.set('sub-scale', this.ownSubtitleScale * (this.options().subtitleScale ?? 1))
   }
 
   /** Asks mpv to close, and ends the process if it doesn't. */
@@ -154,6 +164,8 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
       } else await wait(50)
     }
     await Promise.all(WATCHED.map((property, index) => this.command('observe_property', index + 1, property)))
+    this.ownSubtitleScale = Number(await this.command('get_property', 'sub-scale')) || 1
+    await this.scaleSubtitles()
   }
 
   private attach(socket: Socket) {

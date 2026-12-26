@@ -26,6 +26,8 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
   let outbox: Outbox
   let unsent: Unsent[]
   let useConfig: boolean
+  let subtitleScale: number
+  let extraArgs: string[]
   let settings: Pick<Settings, 'autoplay' | 'intros'>
 
   const until = (check: () => unknown, timeout = 15_000) => vi.waitFor(() => { if (!check()) throw new Error('still waiting') }, { timeout, interval: 25 })
@@ -42,8 +44,10 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     jellyfin = await Jellyfin.signIn(server.url, 'james', 'right', 'install', '0.1.0', fetch)
     updates = []
     useConfig = false
+    subtitleScale = 0.8
+    extraArgs = []
     settings = { autoplay: false, intros: 'button' }
-    mpv = new Mpv(() => ({ path: path!, useConfig, script: join(import.meta.dirname, '../resources/serenity.lua'), extraArgs: ['--vo=null', '--ao=null'] }))
+    mpv = new Mpv(() => ({ path: path!, useConfig, subtitleScale, script: join(import.meta.dirname, '../resources/serenity.lua'), extraArgs: ['--vo=null', '--ao=null', ...extraArgs] }))
     unsent = []
     outbox = new Outbox({ read: () => unsent, write: async (list) => void (unsent = list) }, () => jellyfin, () => updates.push({ type: 'caught-up' }), 300)
     playback = new Playback(mpv, outbox, (update) => updates.push(update), () => settings, 1000)
@@ -74,6 +78,23 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(await mpv.command('get_property', 'config')).toBe(true)
     expect(kinds().filter((kind) => kind !== 'progress')).toEqual(['start', 'stop', 'start'])
     expect(updates.filter((update) => update.type === 'ended')).toEqual([{ type: 'ended', problem: undefined }])
+  })
+
+  it('sizes subtitles from mpv’s own size, without starting mpv again', async () => {
+    extraArgs = ['--sub-scale=1.5'] // As if from mpv.conf.
+    const scale = () => mpv.command('get_property', 'sub-scale')
+    await playback.play(jellyfin, movie, anime, 0)
+    await until(() => position() >= 0)
+    expect(await scale()).toBeCloseTo(1.2)
+    const pid = await mpv.command('get_property', 'pid')
+    subtitleScale = 1
+    await mpv.scaleSubtitles()
+    expect(await scale()).toBeCloseTo(1.5)
+    await mpv.set('sub-scale', 1.7) // With mpv's own keys.
+    await playback.play(jellyfin, episode, anime, 12_000)
+    await until(() => position() >= 13)
+    expect(await scale()).toBeCloseTo(1.7)
+    expect(await mpv.command('get_property', 'pid')).toBe(pid)
   })
 
   const selected = async (type: string) => ((await mpv.command('get_property', 'track-list')) as { type: string; lang?: string; selected: boolean; external: boolean }[]).find((track) => track.type === type && track.selected)

@@ -37,6 +37,8 @@ export interface Settings {
   /** How the page with every library is sorted. */
   sort: Sort
   size: Size
+  /** How big subtitles are in mpv. */
+  subtitleSize: Size
   useMpvConfig: boolean
   /** Start the next episode when one ends. */
   autoplay: boolean
@@ -47,6 +49,8 @@ export interface Settings {
 }
 
 export const SCALES: Record<Size, number> = { small: 0.82, medium: 1, large: 1.2 }
+/** Multiplies the size from mpv, or from the person's mpv.conf, so large is the size mpv would draw anyway. */
+export const SUBTITLE_SCALES: Record<Size, number> = { small: 0.65, medium: 0.8, large: 1 }
 /** 'artwork' takes a deep shade from the picture instead. */
 export const GROUNDS: Record<Background, string | undefined> = { artwork: undefined, dark: '#0b0c0e', black: '#000000' }
 export const ROTATIONS = [6, 9, 15, 0]
@@ -80,6 +84,7 @@ export function settingsFrom(saved: Partial<Settings> & { matchColors?: boolean 
     size: Object.hasOwn(SCALES, saved.size ?? '') ? saved.size! : 'medium',
     autoplay: flag(saved.autoplay, true),
     intros: INTROS.includes(saved.intros!) ? saved.intros! : 'button',
+    subtitleSize: Object.hasOwn(SUBTITLE_SCALES, saved.subtitleSize ?? '') ? saved.subtitleSize! : 'medium',
     useMpvConfig: flag(saved.useMpvConfig, true),
     discord: flag(saved.discord, true),
     updates: flag(saved.updates, true),
