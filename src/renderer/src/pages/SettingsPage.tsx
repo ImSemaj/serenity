@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ROTATIONS, SCALES, type Background, type Intros, type LibrarySettings, type Settings, type Size, type Source } from '../../../shared/settings'
-import type { Account, Home, UpdateStatus } from '../../../shared/types'
+import type { About, Account, Home, UpdateStatus } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, useShade, widePicture } from '../parts'
 import { AniListGroup } from './AniListGroup'
@@ -27,7 +27,7 @@ interface Props {
 export function SettingsPage({ account, home, update, onChange, onSignOut }: Props) {
   const { settings, fail } = useApp()
   const [tab, setTab] = useState<(typeof TABS)[number]>('Home')
-  const [about, setAbout] = useState<{ version: string; mpvPath: string }>()
+  const [about, setAbout] = useState<About>()
   const { libraries } = settings
   useShade(home?.featured[0]?.images.backdrop)
 
@@ -42,6 +42,12 @@ export function SettingsPage({ account, home, update, onChange, onSignOut }: Pro
     const result = await window.serenity.chooseMpv()
     if (!result.ok) fail(result)
     else if (result.value && about) setAbout({ ...about, mpvPath: result.value })
+  }
+
+  async function useIncludedMpv() {
+    const result = await window.serenity.useIncludedMpv()
+    if (!result.ok) fail(result)
+    else if (about?.includedMpv) setAbout({ ...about, mpvPath: about.includedMpv })
   }
 
   return (
@@ -146,7 +152,10 @@ export function SettingsPage({ account, home, update, onChange, onSignOut }: Pro
                   <Option label="Size" help="Large is mpv’s usual size. Signs in anime keep the size they were made at."><Choice options={SIZES} value={settings.subtitleSize} onChoose={(subtitleSize) => onChange({ subtitleSize })} /></Option>
                 </Group>
                 <Group title="mpv">
-                  <Option label="Location" help={about && (about.mpvPath || 'mpv wasn’t found on this PC.')}><button className="soft" onClick={() => void chooseMpv()}>Choose mpv</button></Option>
+                  <Option label="Location" help={about && (!about.mpvPath ? 'mpv wasn’t found on this PC.' : about.mpvPath === about.includedMpv ? 'Included with Serenity.' : about.mpvPath)}>
+                    {about?.includedMpv && about.mpvPath !== about.includedMpv && <button className="soft" onClick={() => void useIncludedMpv()}>Use included</button>}
+                    <button className="soft" onClick={() => void chooseMpv()}>Choose mpv</button>
+                  </Option>
                   <Option label="Use my mpv.conf" help="Subtitle styling, scaling and shaders come from your own file. A change starts with the next title you play.">
                     <Switch label="Use my mpv.conf" on={settings.useMpvConfig} onFlip={(useMpvConfig) => onChange({ useMpvConfig })} />
                   </Option>

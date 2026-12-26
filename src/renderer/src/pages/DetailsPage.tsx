@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { chooseTracks, type MediaFile, speaks, type TrackPicks } from '../../../shared/tracks'
-import type { Details, Languages, Person, Title } from '../../../shared/types'
+import type { Collection, Details, Languages, Person, Title } from '../../../shared/types'
 import { useApp } from '../context'
 import { Art, Icon, Logo, minutes, place, Poster, Row, useShade } from '../parts'
 
@@ -12,6 +12,7 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
   const [asking, setAsking] = useState(false)
   const [picks, setPicks] = useState<TrackPicks>({})
   const [similar, setSimilar] = useState<Title[]>([])
+  const [collections, setCollections] = useState<Collection[]>([])
 
   useEffect(() => {
     let current = true
@@ -30,8 +31,9 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
   useEffect(() => {
     if (isEpisode) return
     let current = true
-    // An extra, so the page is fine without it.
+    // Extras, so the page is fine without them.
     void window.serenity.similar(id).then((result) => current && result.ok && setSimilar(result.value))
+    void window.serenity.collections(id).then((result) => current && result.ok && setCollections(result.value))
     return () => void (current = false)
   }, [id, isEpisode])
 
@@ -39,11 +41,20 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
   const title = details?.title ?? preview
   useShade(title.images.backdrop ?? title.images.poster)
   const next = details?.next
+  const alike = similar.filter((title) => !collections.some(({ titles }) => titles.some(({ id }) => id === title.id)))
   // Picks belong to one file, so they go when the next episode comes up.
   useEffect(() => setPicks({}), [next?.id])
-  const languages = settings.libraries.find((library) => library.id === details?.library?.id || library.name === details?.library?.name)?.languages
+  const languages = details?.remembered ?? settings.libraries.find((library) => library.id === details?.library?.id || library.name === details?.library?.name)?.languages
   const seasons = [...new Set(details?.episodes.map((episode) => episode.season ?? 0))].sort((a, b) => (a || 999) - (b || 999))
   const episodes = details?.episodes.filter((episode) => (episode.season ?? 0) === season) ?? []
+
+  async function forgetLanguages() {
+    if (!next?.showId) return
+    const result = await window.serenity.forgetLanguages(next.showId)
+    if (!result.ok) return fail(result)
+    setPicks({})
+    changed()
+  }
 
   async function setWatched(watched: boolean) {
     if (title.kind === 'Series' && !asking) return setAsking(true)
@@ -88,6 +99,7 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
             <button className="soft big" onClick={onBack}>Back</button>
           </div>
           {details?.file && <Tracks file={details.file} languages={languages ?? { audio: '', subtitles: 'eng' }} picks={picks} onPick={(pick) => setPicks({ ...picks, ...pick })} />}
+          {details?.remembered && <p className="remembered">These tracks are remembered for this show. <button className="link" onClick={() => void forgetLanguages()}>Use my settings instead</button></p>}
         </div>
       </section>
 
@@ -113,7 +125,8 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
         </Row>
       )}
       {details && details.cast.length > 0 && <Row heading="Cast" className="cast">{details.cast.map((person, index) => <CastMember key={`${person.id} ${index}`} person={person} />)}</Row>}
-      {similar.length > 0 && <Row heading="More like this" className="library">{similar.map((each) => <Poster key={each.id} title={each} />)}</Row>}
+      {collections.map((collection) => <Row key={collection.id} heading={collection.name} className="library">{collection.titles.map((each) => <Poster key={each.id} title={each} />)}</Row>)}
+      {alike.length > 0 && <Row heading="More like this" className="library">{alike.map((each) => <Poster key={each.id} title={each} />)}</Row>}
       {details && details.credits.length > 0 && (
         <dl className="credits">
           {details.credits.map(({ label, names }) => <div key={label}><dt>{label}</dt><dd>{names.join(', ')}</dd></div>)}
@@ -123,14 +136,14 @@ export function DetailsPage({ id, preview, onBack }: { id: string; preview: Titl
   )
 }
 
-/** What's in the file, and what will play. The choices last until you leave the page. */
+/** What's in the file, and what will play. For a show, playing something with these choices makes them stick. */
 function Tracks({ file, languages, picks, onPick }: { file: MediaFile; languages: Languages; picks: TrackPicks; onPick: (pick: TrackPicks) => void }) {
   const chosen = chooseTracks(file.tracks, languages, picks)
   const audio = file.tracks.filter((track) => track.kind === 'audio')
   const subtitles = file.tracks.filter((track) => track.kind === 'subtitles')
   const missing = [
-    languages.audio && audio.some((track) => track.language) && !audio.some((track) => speaks(track, languages.audio)) && `${NAMES[languages.audio]} audio`,
-    languages.subtitles !== 'off' && !chosen.subtitles && picks.subtitles === undefined && `${NAMES[languages.subtitles]} subtitles`,
+    languages.audio && audio.some((track) => track.language) && !audio.some((track) => speaks(track, languages.audio)) && `${nameOf(languages.audio)} audio`,
+    languages.subtitles !== 'off' && !chosen.subtitles && picks.subtitles === undefined && `${nameOf(languages.subtitles)} subtitles`,
   ].filter(Boolean)
   return (
     <div className="tracks">
@@ -187,5 +200,7 @@ function EpisodeCard({ episode }: { episode: Title }) {
 }
 
 const NAMES: Record<string, string> = { eng: 'English', fre: 'French', jpn: 'Japanese', kor: 'Korean' }
+/** A remembered language can be any that a file has. */
+const nameOf = (code: string) => NAMES[code] ?? code.toUpperCase()
 const seasonName = (season = 0) => (season ? `Season ${season}` : 'Specials')
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`

@@ -27,9 +27,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # The tests drive the real mpv, over the same kind of pipe the app uses on Windows.
-      - run: choco install mpv --no-progress -y
+      # The tests drive the same mpv that goes in the installer.
+      - run: node build/get-mpv.mjs
       - run: npm test
+        env:
+          MPV_PATH: ${{ github.workspace }}\resources\mpv\mpv.exe
       - run: npm run dist:win
       - run: node .github/smoke.mjs dist/win-unpacked/Serenity.exe
       - uses: actions/upload-artifact@v7

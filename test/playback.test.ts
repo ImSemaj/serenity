@@ -240,6 +240,53 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     expect(unsent).toEqual([])
   })
 
+  describe('tracks changed in a show', () => {
+    const remembered = () => updates.filter((update) => update.type === 'languages')
+    const start = async (languages = anime, startMs = 0) => {
+      await playback.play(jellyfin, episode, languages, startMs)
+      await until(() => position() >= startMs / 1000)
+      await vi.waitFor(async () => expect(await selected('audio')).toBeDefined())
+    }
+
+    it('aren’t remembered when nothing was changed, however it ends', async () => {
+      await start()
+      await playback.stop()
+      await start()
+      await mpv.command('quit').catch(() => {}) // Closing mpv's window.
+      await until(() => updates.filter((update) => update.type === 'ended').length === 2)
+      await start(anime, 28_000)
+      await until(() => updates.filter((update) => update.type === 'ended').length === 3)
+      expect(remembered()).toEqual([])
+    })
+
+    it('are remembered when mpv is closed', async () => {
+      await start()
+      await mpv.set('aid', 1)
+      await mpv.set('sid', 'no')
+      await until(() => server.reports.length >= 3)
+      await mpv.command('quit').catch(() => {})
+      await until(ended)
+      expect(remembered()).toEqual([{ type: 'languages', showId: 'lantern', languages: { audio: 'eng', subtitles: 'off' } }])
+      expect(updates.findIndex((update) => update.type === 'languages')).toBeLessThan(updates.findIndex((update) => update.type === 'ended')) // So the page can show it.
+    })
+
+    it('are remembered when picked on the details page', async () => {
+      await playback.play(jellyfin, episode, anime, 0, { subtitles: null })
+      await until(() => position() >= 1)
+      await playback.stop()
+      expect(remembered()).toMatchObject([{ languages: { audio: 'jpn', subtitles: 'off' } }])
+    })
+
+    it('don’t count subtitles that failed to load as turned off', async () => {
+      server.state.failSubtitles = true
+      await playback.play(jellyfin, { ...movie, showId: 'show' }, { audio: 'eng', subtitles: 'off' }, 0, { subtitles: 4 })
+      await until(() => updates.some((update) => update.type === 'warning'))
+      await until(() => position() >= 1)
+      await playback.stop()
+      expect(remembered()).toMatchObject([{ languages: { audio: 'eng', subtitles: 'eng' } }])
+    })
+  })
+
   describe('one episode after another', () => {
     const segment = (Type: string, start: number, end: number) => ({ Type, StartTicks: start * 1e7, EndTicks: end * 1e7 })
     const playing = () => updates.findLast((update) => update.type === 'playing')

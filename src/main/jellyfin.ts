@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { type Genre, mergeGenres } from '../shared/genres'
 import type { Settings, SortBy } from '../shared/settings'
-import type { Browse, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
+import type { Browse, Collection, Details, ErrorCode, Home, LibraryInfo, Page, Person, Title } from '../shared/types'
 import type { Track } from '../shared/tracks'
 import { artUrl, imagesFor, type ItemImages } from './art'
 import type { Watched } from './anime-ids'
@@ -266,7 +266,19 @@ export class Jellyfin {
   /** Titles in your own library that Jellyfin thinks are alike. */
   async similar(id: string): Promise<Title[]> {
     const titles = await this.titles(`/Items/${encodeURIComponent(id)}/Similar`, { limit: '20' })
-    return titles.filter(({ kind }) => kind !== 'Episode')
+    return titles.filter(({ kind }) => kind === 'Movie' || kind === 'Series')
+  }
+
+  /** The collections a title is in, oldest title first. Ones with nothing else to show are left out. */
+  async collections(id: string): Promise<Collection[]> {
+    const { Items } = await this.json<{ Items?: { Id: string; Name: string }[] }>(`/Items/${encodeURIComponent(id)}/Collections?userId=${this.session.userId}&limit=4`)
+    const found = await Promise.all((Items ?? []).map(async ({ Id, Name }) => ({
+      id: Id,
+      name: Name,
+      titles: (await this.optional(this.titles('/Items', { parentId: Id, collapseBoxSetItems: 'false', sortBy: 'PremiereDate,ProductionYear,SortName', sortOrder: 'Ascending' })))
+        .filter((title) => title.id !== id && (title.kind === 'Movie' || title.kind === 'Series')),
+    })))
+    return found.filter(({ titles }) => titles.length > 0)
   }
 
   async title(id: string): Promise<Title> {

@@ -133,6 +133,9 @@ p.facts { padding: 0; }
 .tracks { display: grid; gap: 10px; justify-items: start; }
 .track-line { display: flex; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 2 * var(--edge) - 14px); align-items: center; gap: 10px 20px; }
 .track-line select { max-width: min(100%, 24em); text-overflow: ellipsis; background-color: rgb(255 255 255 / .16); }
+.remembered { color: rgb(255 255 255 / .86); }
+.link { text-decoration: underline; text-underline-offset: 3px; min-height: 24px; }
+.link:hover { color: #fff; }
 .only { color: rgb(255 255 255 / .86); }
 .missing { display: flex; align-items: center; gap: 10px; font-weight: 600; color: #ffd27a; }
 .score { display: inline-flex; align-items: center; gap: 6px; margin-left: 1.2em; }

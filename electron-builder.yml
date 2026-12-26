@@ -13,6 +13,9 @@ extraResources:
     to: icon.png
 win:
   target: nsis
+  extraResources:
+    - from: resources/mpv
+      to: mpv
   icon: build/icon.ico
   artifactName: Serenity-Setup-${version}.${ext}
 nsis:

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Settings } from '../shared/settings'
+import type { Languages } from '../shared/types'
 import type { AniListState } from './anilist'
 import type { Watched } from './anime-ids'
 import type { Session } from './jellyfin'
@@ -25,6 +26,8 @@ interface Saved {
   window?: WindowPlace
   mpvPath?: string
   settings?: Partial<Settings>
+  /** Languages for shows where a track was changed, by the show's ID. */
+  showLanguages?: Record<string, Languages>
   encryptedUpdateKey?: string
   aniList?: { name?: string; encryptedToken?: string; pending?: Watched[]; last?: string }
   /** Positions Jellyfin hasn't accepted yet. */
@@ -73,6 +76,18 @@ export class Store {
 
   async setSettings(settings: Settings) {
     this.data = { ...this.data, settings }
+    await this.write()
+  }
+
+  languagesOf(showId: string | undefined): Languages | undefined {
+    const shows = this.data.showLanguages ?? {}
+    return showId !== undefined && Object.hasOwn(shows, showId) ? shows[showId] : undefined
+  }
+
+  /** Leave the languages out to forget them. */
+  async setLanguagesOf(showId: string, languages?: Languages) {
+    const { [showId]: _, ...others } = this.data.showLanguages ?? {}
+    this.data = { ...this.data, showLanguages: languages ? { ...others, [showId]: languages } : others }
     await this.write()
   }
 

@@ -31,6 +31,16 @@ it('asks for a new sign-in when the token can’t be read', async () => {
   expect(await other.session()).toBeUndefined()
 })
 
+it('remembers languages for one show at a time', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'serenity-')), 'serenity.json')
+  const store = await Store.open(file, cipher)
+  await store.setLanguagesOf('a', { audio: 'eng', subtitles: 'off' })
+  await store.setLanguagesOf('b', { audio: 'jpn', subtitles: 'fre' })
+  await store.setLanguagesOf('a')
+  const reopened = await Store.open(file, cipher)
+  expect(['a', 'b', 'toString', undefined].map((id) => reopened.languagesOf(id))).toEqual([undefined, { audio: 'jpn', subtitles: 'fre' }, undefined, undefined])
+})
+
 it('encrypts the AniList code too', async () => {
   const file = join(await mkdtemp(join(tmpdir(), 'serenity-')), 'serenity.json')
   const store = await Store.open(file, cipher)

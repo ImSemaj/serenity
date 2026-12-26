@@ -39,6 +39,18 @@ describe('addresses', () => {
   })
 })
 
+describe('collections', () => {
+  const film = (Id: string, more = {}) => ({ Id, Type: 'Movie', Name: Id, ...more })
+  it('lists what else is in them', async () => {
+    const shelf = await fakeJellyfin({ items: [{ Id: 'box', Type: 'BoxSet', Name: 'The Pass Collection' }, film('one', { collection: 'box' }), film('two', { collection: 'box' }), film('alone', { collection: 'small' }), { Id: 'small', Type: 'BoxSet', Name: 'Small' }, film('none')] })
+    const client = await signIn(shelf.url)
+    expect((await client.collections('two')).map(({ name, titles }) => [name, titles.map(({ id }) => id)])).toEqual([['The Pass Collection', ['one']]])
+    expect(await client.collections('alone')).toEqual([]) // Nothing else to show.
+    expect(await client.collections('none')).toEqual([])
+    await shelf.close()
+  })
+})
+
 describe('sign-in', () => {
   it('signs in and lists what is in progress', async () => {
     const client = await signIn(server.url)

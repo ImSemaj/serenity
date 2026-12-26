@@ -13,6 +13,14 @@ const choose = (tracks: ReturnType<typeof read>, audio: string, subtitles: strin
 describe('choosing tracks', () => {
   it('prefers full subtitles over signs and songs, even when those are the default', () =>
     expect(choose(read(audio(1, 'eng', { IsDefault: true }), audio(2, 'jpn'), sub(3, 'eng', { Title: 'Signs & Songs', IsDefault: true }), sub(4, 'eng', { Title: 'Dialogue' })), 'jpn', 'eng')).toEqual([2, 4]))
+  it('prefers styled subtitles, even from a separate file next to a plain default', () => {
+    const plain = sub(2, 'eng', { Codec: 'subrip', IsDefault: true })
+    expect(choose(read(audio(1, 'jpn'), plain, sub(3, 'eng', { IsExternal: true })), 'jpn', 'eng')).toEqual([1, 3])
+    expect(choose(read(audio(1, 'jpn'), plain, sub(3, 'eng', { Title: 'Signs & Songs' })), 'jpn', 'eng')).toEqual([1, 2])
+    expect(choose(read(audio(1, 'jpn'), plain, sub(3, 'fre')), 'jpn', 'eng')).toEqual([1, 2])
+    // The one inside the file has its fonts with it.
+    expect(choose(read(audio(1, 'jpn'), sub(2, 'eng', { IsExternal: true }), sub(3, 'eng')), 'jpn', 'eng')).toEqual([1, 3])
+  })
   it('takes partial subtitles when there is nothing else', () => expect(choose(read(audio(1, 'jpn'), sub(2, 'eng', { IsForced: true })), 'jpn', 'eng')).toEqual([1, 2]))
   it('doesn’t pick a commentary', () => expect(choose(read(audio(1, 'eng', { Title: 'Commentary with the director' }), audio(2, 'eng')), 'eng', 'off')).toEqual([2, undefined]))
   it('finds a language under any of its codes', () => expect(choose(read(audio(1, 'fra'), sub(2, 'fr-CA')), 'fre', 'fre')).toEqual([1, 2]))

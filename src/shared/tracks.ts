@@ -10,6 +10,8 @@ export interface Track {
   /** A subtitle file stored next to the video. */
   external: boolean
   isDefault: boolean
+  /** Subtitles with their own fonts, colors and places on screen (ASS). */
+  styled: boolean
   /** Commentary, or subtitles that only cover signs, songs or a few lines. Never picked over a full track. */
   partial: boolean
 }
@@ -36,7 +38,8 @@ export function chooseTracks(tracks: Track[], languages: Languages, picks: Track
   const audio = tracks.filter((track) => track.kind === 'audio')
   const subtitles = tracks.filter((track) => track.kind === 'subtitles')
   const picked = (list: Track[], index?: number | null) => list.find((track) => track.index === index)
-  const best = (list: Track[]) => list.toSorted((a, b) => Number(a.partial) - Number(b.partial) || Number(b.isDefault) - Number(a.isDefault))[0]
+  // Styled subtitles win over the file's default, because plain ones are often the default next to them.
+  const best = (list: Track[]) => list.toSorted((a, b) => Number(a.partial) - Number(b.partial) || Number(b.styled) - Number(a.styled) || Number(b.isDefault) - Number(a.isDefault))[0]
   const matching = (list: Track[], language: string) => (language ? best(list.filter((track) => speaks(track, language))) : undefined)
   // A default track with no language is probably the one the file's maker meant.
   const unnamed = best(subtitles.filter((track) => !track.language && track.isDefault))

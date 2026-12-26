@@ -6,7 +6,7 @@ A clean Jellyfin desktop client that plays through mpv. Built for one person, on
 
 ## Run it
 
-Needs Node 24 and [mpv](https://mpv.io/installation/).
+Needs Node 24 and [mpv](https://mpv.io/installation/). The Windows installer brings its own mpv. On Linux, mpv comes from your system.
 
 ```
 npm ci
@@ -50,9 +50,12 @@ While this repo is private, Serenity needs a GitHub key that can only read it to
 | `src/shared/tracks.ts` | Decides which audio and subtitles play |
 | `src/shared/settings.ts` | Every setting, its default and how saved ones are read back |
 | `build` | The app icon. `icon.svg` is the drawing, and `icon-small.svg` the simpler one for 40 pixels and under |
+| `build/get-mpv.mjs` | Downloads the mpv that goes in the Windows installer. Its version is set here |
 | `.github/smoke.mjs` | Opens a built app to check it was packed right |
 | `.github/attach.sh` | Adds the built apps to a release |
 | `test` | Tests, a stand-in Jellyfin server and a short sample video |
+
+The Windows installer includes mpv, a separate program under the GNU GPL. Its license and a link to its source are in the `mpv` folder next to the app.
 
 The sign-in token, AniList token and GitHub key are encrypted by Windows, or on Linux by KWallet or GNOME Keyring. A Linux desktop with neither gives them hardly any protection on disk. The Jellyfin token never reaches the page, the command line or a web address. The password is never saved. It's only sent without encryption to a home network, or to an address typed with `http://` that doesn't offer `https`. Server addresses and tokens don't belong in this repo.
 

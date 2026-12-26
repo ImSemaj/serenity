@@ -48,7 +48,7 @@ const ITEMS: FakeItem[] = [
 export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { items?: FakeItem[]; views?: typeof VIEWS; art?: (id: string, type: string) => string } = {}) {
   const reports: Report[] = []
   const requests: string[] = []
-  const state = { failReports: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[], unknownTracks: false, segments: [] as { Type: string; StartTicks: number; EndTicks: number }[] }
+  const state = { failReports: false, failSubtitles: false, cutStreamAfter: 0, staysDown: false, brokenPaths: [] as string[], unknownTracks: false, segments: [] as { Type: string; StartTicks: number; EndTicks: number }[] }
   let cut = false
 
   const played = (item: FakeItem) => (item.UserData ?? {}) as { Played?: boolean; LastPlayedDate?: string }
@@ -56,7 +56,7 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     const types = query.get('includeItemTypes')?.split(',')
     const term = query.get('searchTerm')?.toLowerCase()
     const parent = query.get('parentId')
-    const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent) && (query.get('isPlayed') === null || String(played(item).Played ?? false) === query.get('isPlayed')))
+    const found = items.filter((item) => (!types || types.includes(item.Type)) && (!term || item.Name.toLowerCase().includes(term)) && (!parent || item.library === parent || item.collection === parent) && (query.get('isPlayed') === null || String(played(item).Played ?? false) === query.get('isPlayed')))
     if (query.get('sortBy') === 'DatePlayed') found.sort((a, b) => (played(b).LastPlayedDate ?? '').localeCompare(played(a).LastPlayedDate ?? ''))
     const genre = query.get('genreIds')
     if (genre) found.splice(0, found.length, ...found.filter((item) => (item.Genres as string[] | undefined)?.some((name) => genre.split(',').includes(genreId(name)))))
@@ -121,6 +121,8 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
       return json({})
     }
     if (/^\/Items\/[^/]+\/Similar$/.test(path)) return json({ Items: items.filter((item) => item.Type !== 'Episode' && !path.includes(`/${item.Id}/`)).slice(0, 12) })
+    const collectionsOf = /^\/Items\/([^/]+)\/Collections$/.exec(path)?.[1]
+    if (collectionsOf) return json({ Items: items.filter((item) => item.Type === 'BoxSet' && item.Id === items.find(({ Id }) => Id === collectionsOf)?.collection) })
     const segmentsOf = /^\/MediaSegments\/([^/]+)$/.exec(path)?.[1]
     if (segmentsOf) return json({ Items: state.segments })
     const single = items.find((item) => path === `/Items/${item.Id}`)
@@ -133,6 +135,7 @@ export async function fakeJellyfin({ items = ITEMS, views = VIEWS, art }: { item
     if (path === '/Items/lantern/RemoteImages') return json({ Images: [{ Url: 'https://image.example.org/lantern.jpg' }] })
     if (path.endsWith('/RemoteImages')) return json({ Images: [{ Url: `http://${request.headers.host}/private.jpg` }] })
     if (path.includes('/Subtitles/')) {
+      if (state.failSubtitles) return json({}, 500)
       response.writeHead(200, { 'Content-Type': 'text/plain' })
       return createReadStream(join(media, 'external.srt')).pipe(response)
     }

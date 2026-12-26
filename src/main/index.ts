@@ -5,12 +5,12 @@ import electronUpdater from 'electron-updater'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, shell, session as electronSession } from 'electron'
 import { GROUNDS, type Settings, settingsFrom, SUBTITLE_SCALES } from '../shared/settings'
 import type { TrackPicks } from '../shared/tracks'
-import type { Account, Browse, PlaybackEvent, Result, Title } from '../shared/types'
+import type { About, Account, Browse, Languages, PlaybackEvent, Result, Title } from '../shared/types'
 import { AniList, APPROVE_URL } from './anilist'
 import { AnimeIds } from './anime-ids'
 import { ART_SCHEME, artPath } from './art'
 import { Discord, DISCORD_APP_ID } from './discord'
-import { findMpv } from './find-mpv'
+import { findMpv, mpvHelp } from './find-mpv'
 import { type Fetch, FriendlyError, Jellyfin } from './jellyfin'
 import { Mpv } from './mpv'
 import { Outbox } from './outbox'
@@ -28,12 +28,15 @@ let window: BrowserWindow | undefined
 let store: Store
 let jellyfin: Jellyfin | undefined
 let mpvPath = ''
+const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+/** The installer for Windows brings its own mpv. */
+const includedMpv = [join(resources, 'mpv', 'mpv.exe')].find((path) => process.platform === 'win32' && existsSync(path))
 
 const mpv = new Mpv(() => ({
   path: mpvPath,
   useConfig: settingsFrom(store.settings).useMpvConfig,
   subtitleScale: SUBTITLE_SCALES[settingsFrom(store.settings).subtitleSize],
-  script: join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'serenity.lua'),
+  script: join(resources, 'serenity.lua'),
   extraArgs: process.env.SERENITY_MPV_ARGS?.split(' ').filter(Boolean),
 }))
 const discord = new Discord(DISCORD_APP_ID, async (title) => jellyfin?.publicPoster(title))
@@ -42,10 +45,18 @@ let aniList: AniList
 let updates: Updates
 /** Finishing something and closing Serenity straight away still has to count. */
 let recording: Promise<void> = Promise.resolve()
+/** What settings say for the show that's playing. */
+let usualLanguages: Languages | undefined
 const playback = new Playback(mpv, { send: (...args) => outbox.send(...args) }, sendUpdate, () => settingsFrom(store.settings))
 
 function sendUpdate(update: PlaybackEvent) {
   if (update.type === 'finished') return void (recording = recordOnAniList(update.title).catch(() => {}))
+  if (update.type === 'languages') {
+    const { showId, languages } = update
+    // Back to what settings say anyway means there's nothing to remember.
+    const usual = languages.audio === usualLanguages?.audio && languages.subtitles === usualLanguages.subtitles
+    return void store.setLanguagesOf(showId, usual ? undefined : languages).catch(() => {})
+  }
   if (update.type === 'playing' && settingsFrom(store.settings).discord) discord.update(update.now)
   else if (update.type === 'ended') discord.update(undefined)
   if (window && !window.isDestroyed()) window.webContents.send('playback', update)
@@ -111,7 +122,7 @@ handle('save-settings', async (settings: Settings) => {
   updates.settingChanged()
   return null
 })
-handle('about', async () => ({ version: app.getVersion(), mpvPath: await locateMpv() }))
+handle('about', async (): Promise<About> => ({ version: app.getVersion(), mpvPath: await locateMpv(), includedMpv }))
 
 handle('home', async () => {
   const client = signedIn()
@@ -121,7 +132,15 @@ handle('home', async () => {
 handle('browse', (browse: Browse, start: number) => signedIn().browse(browse, start))
 handle('genres', (library?: string) => signedIn().genres(library))
 handle('search', (term: string) => signedIn().search(term))
-handle('details', (id: string) => signedIn().details(id))
+handle('details', async (id: string) => {
+  const details = await signedIn().details(id)
+  return { ...details, remembered: store.languagesOf(details.next?.showId) }
+})
+handle('collections', (id: string) => signedIn().collections(id))
+handle('forget-languages', async (showId: string) => {
+  await store.setLanguagesOf(showId)
+  return null
+})
 handle('similar', (id: string) => signedIn().similar(id))
 handle('set-watched', async (id: string, watched: boolean) => {
   await signedIn().setWatched(id, watched)
@@ -145,20 +164,22 @@ async function readShade(image: string) {
   return picture.isEmpty() ? null : shadeOf(picture.toBitmap())
 }
 
-/** Where mpv is, looking again if it has moved. */
+/** Where mpv is, looking again if it has moved. One that's already on the PC comes first, because it may have its own setup. */
 async function locateMpv(): Promise<string> {
-  if (!mpvPath || !existsSync(mpvPath)) mpvPath = (await findMpv()) ?? ''
+  if (!mpvPath || !existsSync(mpvPath)) mpvPath = (await findMpv()) ?? includedMpv ?? ''
   return mpvPath
 }
 
 handle('play', async (title: Title, fromStart: boolean, picks?: TrackPicks) => {
   const client = signedIn()
-  if (!(await locateMpv())) throw new FriendlyError('Serenity needs mpv to play video. Install it, or choose mpv.exe if you already have it.', 'mpv-missing')
+  if (!(await locateMpv())) throw new FriendlyError(await mpvHelp(), 'mpv-missing')
   await outbox.flush(client)
   const startMs = fromStart ? 0 : (outbox.placeOf(client, title.id) ?? title.resumeMs)
   const library = await client.libraryOf(title).catch(() => undefined)
-  const languages = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
-  await playback.play(client, title, languages, startMs, picks)
+  const usual = settingsFrom(store.settings, [library ?? { id: '', name: '' }]).libraries[0]!.languages
+  const languages = store.languagesOf(title.showId) ?? usual
+  // Whatever was playing before still ends with its own.
+  await playback.play(client, title, languages, startMs, picks, () => (usualLanguages = usual))
   return null
 })
 
@@ -214,7 +235,7 @@ handle('install-update', async () => {
 handle('choose-mpv', async () => {
   if (!window) return null
   const { filePaths } = await dialog.showOpenDialog(window, {
-    title: 'Choose mpv.exe',
+    title: 'Choose mpv',
     properties: ['openFile'],
     filters: process.platform === 'win32' ? [{ name: 'mpv', extensions: ['exe'] }] : [],
   })
@@ -223,6 +244,13 @@ handle('choose-mpv', async () => {
   mpvPath = path // The next title starts it.
   await store.setMpvPath(path)
   return path
+})
+
+handle('use-included-mpv', async () => {
+  if (!includedMpv) return null
+  mpvPath = includedMpv
+  await store.setMpvPath(includedMpv)
+  return null
 })
 
 function createWindow() {

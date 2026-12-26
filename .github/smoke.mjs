@@ -1,6 +1,6 @@
 // Opens the built app, to catch one that was packed wrong before anyone installs it.
 // Usage: node .github/smoke.mjs <path to the app>
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +29,11 @@ try {
   const about = await page.evaluate(() => window.serenity.about())
   if (about.value?.version !== version) throw new Error(`Expected version ${version}, but the app says ${about.value?.version}.`)
   console.log(`Serenity ${version} opens.`)
+  if (process.platform === 'win32') {
+    const { mpvPath, includedMpv } = about.value
+    if (!includedMpv || mpvPath !== includedMpv) throw new Error(`It should use the mpv it came with, not ${mpvPath || 'none'}.`)
+    console.log(execFileSync(mpvPath, ['--no-config', '--version'], { encoding: 'utf8' }).split('\n')[0])
+  }
 } catch (error) {
   console.error(error)
   process.exitCode = 1

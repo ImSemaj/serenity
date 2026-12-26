@@ -57,7 +57,7 @@ export function fileFrom({ Size, MediaStreams = [] }: SourceDto): MediaFile {
 
 function trackFrom(stream: StreamDto): Track | undefined {
   const title = stream.Title?.trim() ?? ''
-  const base = { index: stream.Index, language: known(stream.Language), external: stream.IsExternal ?? false, isDefault: stream.IsDefault ?? false }
+  const base = { index: stream.Index, language: known(stream.Language), external: stream.IsExternal ?? false, isDefault: stream.IsDefault ?? false, styled: false }
   const language = languageName(base.language)
   if (stream.Type === 'Audio' && !stream.IsExternal) {
     const extra = /comment|descri/i.test(title)
@@ -69,7 +69,7 @@ function trackFrom(stream: StreamDto): Track | undefined {
     const partial = stream.IsForced === true || /\b(signs?|songs?|forced|commentary)\b/i.test(title)
     // Most titles just repeat the language or the format.
     const note = title && !plainTitle(title, language) ? title : stream.IsForced ? 'forced' : stream.IsHearingImpaired ? 'SDH' : ''
-    return { ...base, kind: 'subtitles', partial, label: [`${language} subtitles`, note, named(SUBTITLES, stream.Codec)].filter(Boolean).join(', ') }
+    return { ...base, kind: 'subtitles', partial, styled: /^(ass|ssa)$/i.test(stream.Codec ?? ''), label: [`${language} subtitles`, note, named(SUBTITLES, stream.Codec)].filter(Boolean).join(', ') }
   }
   return undefined
 }

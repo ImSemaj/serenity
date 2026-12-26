@@ -61,6 +61,8 @@ export interface Details {
   file?: MediaFile
   /** Decides which languages it plays in. */
   library?: LibraryInfo
+  /** Languages kept from when a track was changed in this show. They replace the library's. */
+  remembered?: Languages
   /** Such as "PG-13". */
   certificate: string
   genres: string[]
@@ -70,6 +72,13 @@ export interface Details {
   critics?: number
   cast: Person[]
   credits: { label: string; names: string[] }[]
+}
+
+/** A set of titles that belong together, such as a film series. */
+export interface Collection {
+  id: string
+  name: string
+  titles: Title[]
 }
 
 export interface Person {
@@ -137,7 +146,15 @@ export type PlaybackUpdate =
   | { type: 'warning'; message: string }
 
 /** What playback tells the main process. The page doesn't need to hear about finished titles. */
-export type PlaybackEvent = PlaybackUpdate | { type: 'finished'; title: Title }
+export type PlaybackEvent = PlaybackUpdate | { type: 'finished'; title: Title } | { type: 'languages'; showId: string; languages: Languages }
+
+export interface About {
+  version: string
+  /** Empty when mpv isn't found. */
+  mpvPath: string
+  /** Where the mpv that came with Serenity is. Only Windows has one. */
+  includedMpv?: string
+}
 
 export type ErrorCode = 'mpv-missing' | 'signed-out' | 'missing'
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string; code?: ErrorCode }
@@ -148,8 +165,7 @@ export interface SerenityApi {
   signOut(): Promise<Result<null>>
   settings(): Promise<Result<Settings>>
   saveSettings(settings: Settings): Promise<Result<null>>
-  /** Where mpv is, or an empty string when it isn't found. */
-  about(): Promise<Result<{ version: string; mpvPath: string }>>
+  about(): Promise<Result<About>>
   home(): Promise<Result<Home>>
   /** One screenful at a time, from the given place on. */
   browse(browse: Browse, start: number): Promise<Result<Page>>
@@ -157,6 +173,10 @@ export interface SerenityApi {
   search(term: string): Promise<Result<Title[]>>
   details(id: string): Promise<Result<Details>>
   similar(id: string): Promise<Result<Title[]>>
+  /** The collections a title is in, without the title itself. */
+  collections(id: string): Promise<Result<Collection[]>>
+  /** Goes back to the library's languages for this show. */
+  forgetLanguages(showId: string): Promise<Result<null>>
   setWatched(id: string, watched: boolean): Promise<Result<null>>
   /** A deep shade taken from a picture, or null to use the default. */
   shade(image: string): Promise<Result<string | null>>
@@ -181,5 +201,7 @@ export interface SerenityApi {
   /** Closes Serenity and opens the new version. */
   installUpdate(): Promise<Result<null>>
   chooseMpv(): Promise<Result<string | null>>
+  /** Goes back to the mpv that came with Serenity. */
+  useIncludedMpv(): Promise<Result<null>>
   onPlayback(listener: (update: PlaybackUpdate) => void): () => void
 }

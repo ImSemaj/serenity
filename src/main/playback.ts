@@ -24,6 +24,8 @@ interface Current {
   /** mpv's track numbers right now, or false when off. */
   aid?: unknown
   sid?: unknown
+  /** Subtitles have been on. Until then, having none may only mean that a separate file hasn't loaded. */
+  subtitled: boolean
   next?: Title
   segments: Segment[]
   /** The segment playing now, and those already skipped, so going back to watch an intro works. */
@@ -60,13 +62,14 @@ export class Playback {
     mpv.on('exit', ({ crashed }) => void this.finish({ problem: crashed ? 'mpv closed unexpectedly.' : undefined }))
   }
 
-  play(jellyfin: Jellyfin, title: Title, languages: Languages, startMs: number, picks?: TrackPicks): Promise<void> {
+  play(jellyfin: Jellyfin, title: Title, languages: Languages, startMs: number, picks?: TrackPicks, onStart?: () => void): Promise<void> {
     this.asks++
     return this.inTurn(async () => {
       const info = await jellyfin.playInfo(title.id)
       const { tracks } = info
       const chosen = tracks.some((track) => track.kind === 'audio') ? chooseTracks(tracks, languages, picks) : undefined
       await this.finish({ following: true })
+      onStart?.()
       await this.mpv.ensure()
 
       await this.mpv.set('start', startMs > 0 ? (startMs / 1000).toFixed(3) : 'none')
@@ -78,7 +81,7 @@ export class Playback {
       await this.mpv.set('pause', false)
 
       const current: Current = {
-        title, info, picks, languages, chosen, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
+        title, info, picks, languages, chosen, subtitled: chosen?.subtitles?.external === false, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
       }
       this.current = current
       // Sent over the pipe so the token never shows in an address or a command line. mpv splits lists at commas, unless they're escaped.
@@ -170,6 +173,7 @@ export class Playback {
       this.showNow(current)
     } else if (name === 'aid' || name === 'sid') {
       current[name] = data
+      if (name === 'sid' && typeof data === 'number') current.subtitled = true
       this.sendProgress()
     }
   }
@@ -261,11 +265,11 @@ export class Playback {
   }
 
   /** The languages in use, counting any track changed inside mpv. */
-  private languagesNow({ info: { tracks }, languages, chosen, aid, sid }: Current): Languages {
+  private languagesNow({ info: { tracks }, languages, chosen, aid, sid, subtitled }: Current): Languages {
     if (!chosen) return languages
     const usual = chooseTracks(tracks, languages)
     const now = (kind: Track['kind'], id: unknown, before?: Track) => {
-      if (id === false) return kind === 'audio' ? before : undefined
+      if (id === false) return kind === 'audio' || !subtitled ? before : undefined
       const list = tracks.filter((track) => track.kind === kind)
       return typeof id === 'number' ? (list[id - 1] ?? before) : before
     }
@@ -296,6 +300,9 @@ export class Playback {
     this.current = undefined
     clearInterval(this.timer)
     this.showButton('')
+    const { showId } = current.title
+    const languages = this.languagesNow(current)
+    if (current.loaded && showId && (languages.audio !== current.languages.audio || languages.subtitles !== current.languages.subtitles)) this.notify({ type: 'languages', showId, languages })
     if (current.loaded && isFinished(current.positionMs, current.durationMs, current.segments)) this.notify({ type: 'finished', title: current.title })
     if (!following) this.closeWindow()
     const saved = current.loaded ? await Promise.race([this.outbox.send(current.jellyfin, progressOf(current), current.queue), wait(SAVE_WAIT_MS, false)]) : undefined

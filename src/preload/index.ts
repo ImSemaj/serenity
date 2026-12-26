@@ -13,6 +13,8 @@ const api: SerenityApi = {
   genres: (library) => ipcRenderer.invoke('genres', library),
   search: (term) => ipcRenderer.invoke('search', term),
   details: (id) => ipcRenderer.invoke('details', id),
+  collections: (id) => ipcRenderer.invoke('collections', id),
+  forgetLanguages: (showId) => ipcRenderer.invoke('forget-languages', showId),
   similar: (id) => ipcRenderer.invoke('similar', id),
   setWatched: (id, watched) => ipcRenderer.invoke('set-watched', id, watched),
   shade: (image) => ipcRenderer.invoke('shade', image),
@@ -31,6 +33,7 @@ const api: SerenityApi = {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   chooseMpv: () => ipcRenderer.invoke('choose-mpv'),
+  useIncludedMpv: () => ipcRenderer.invoke('use-included-mpv'),
   onPlayback: (listener) => {
     const receive = (_event: IpcRendererEvent, update: PlaybackUpdate) => listener(update)
     ipcRenderer.on('playback', receive)
