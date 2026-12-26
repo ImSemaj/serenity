@@ -5,6 +5,7 @@ import type { UpdateStatus } from '../src/shared/types'
 let key: string | undefined
 let automatic: boolean
 let answer: number
+let repo: number | undefined
 let feeds: Record<string, unknown>[]
 let installed: number
 let newest: string | undefined
@@ -25,12 +26,17 @@ const updater = {
   quitAndInstall: () => void installed++,
 }
 const make = (supported = true) =>
-  new Updates(supported ? (updater as never) : undefined, { read: async () => key, write: async (value) => void (key = value) }, async () => new Response('{}', { status: answer }), () => automatic, (status: UpdateStatus) => seen.push(status.state))
+  new Updates(supported ? (updater as never) : undefined, { read: async () => key, write: async (value) => void (key = value) }, async (_url, init) => {
+    if (new Headers(init?.headers).has('Authorization')) return new Response('{}', { status: answer })
+    if (!repo) throw new Error('offline')
+    return new Response('{}', { status: repo })
+  }, () => automatic, (status: UpdateStatus) => seen.push(status.state))
 
 beforeEach(() => {
   key = undefined
   automatic = true
   answer = 200
+  repo = 404 // Private.
   feeds = []
   installed = 0
   newest = '9.0.0'
@@ -40,10 +46,31 @@ beforeEach(() => {
 })
 afterEach(() => updates.close())
 
-it('does nothing without a key', async () => {
+it('waits for a key while the repo is private', async () => {
   await updates.start()
-  expect([feeds, seen]).toEqual([[], []])
-  expect(updates.status()).toEqual({ supported: true, hasKey: false, state: 'idle' })
+  await updates.check()
+  expect(feeds).toEqual([])
+  expect(updates.status()).toEqual({ supported: true, locked: true, hasKey: false, state: 'idle' })
+})
+
+it('needs no key once the repo is public, and stops sending an old one', async () => {
+  repo = 200
+  key = 'k'
+  await updates.start()
+  await updates.check()
+  expect(feeds).toEqual([{ provider: 'github', owner: 'ImSemaj', repo: 'serenity', private: false }])
+  expect(updates.status()).toMatchObject({ locked: false, hasKey: true, state: 'ready' })
+  await updates.forgetKey()
+  expect(key).toBeUndefined()
+  expect(updates.status()).toMatchObject({ locked: false, hasKey: false, state: 'ready' })
+})
+
+it('still uses the key it has when GitHub won’t say', async () => {
+  repo = undefined
+  key = 'k'
+  await updates.start()
+  await updates.check()
+  expect(feeds[0]).toMatchObject({ private: true, token: 'k' })
 })
 
 it('takes a key that works, then downloads and installs', async () => {
@@ -92,7 +119,7 @@ it('stays quiet while a release is still being built, and says when a key has ru
   expect(updates.status().state).toBe('current')
   trouble = new Error('Unable to find latest version: HttpError: 401 "Bad credentials" authorization: token k')
   await updates.check()
-  expect(updates.status()).toEqual({ supported: true, hasKey: true, state: 'failed', problem: expect.stringContaining('stopped working') })
+  expect(updates.status()).toEqual({ supported: true, locked: true, hasKey: true, state: 'failed', problem: expect.stringContaining('stopped working') })
 })
 
 it('asks GitHub for a key that can only read', () => {

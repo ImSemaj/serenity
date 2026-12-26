@@ -20,7 +20,7 @@ npm run dev
 | `npm run dist:win` | Builds the Windows installer into `dist/` |
 | `npm run dist:linux` | Builds the Linux AppImage into `dist/` |
 
-Every push to `main` builds both on GitHub and keeps them for a few days.
+Every push to `main` builds both on GitHub, opens each one to check it starts, and keeps them for a few days.
 
 ## Put out a new version
 
@@ -29,7 +29,7 @@ Every push to `main` builds both on GitHub and keeps them for a few days.
 
 GitHub then builds both apps and attaches them. Serenity only offers a version once its files are attached.
 
-To get updates, Serenity needs a GitHub key that can only read this repo. Settings > App has the link to make one.
+While this repo is private, Serenity needs a GitHub key that can only read it to get updates. Settings > App has the link to make one. Once the repo is public, updates work without a key.
 
 ## Where things are
 
@@ -50,9 +50,10 @@ To get updates, Serenity needs a GitHub key that can only read this repo. Settin
 | `src/shared/tracks.ts` | Decides which audio and subtitles play |
 | `src/shared/settings.ts` | Every setting, its default and how saved ones are read back |
 | `build` | The app icon. `icon.svg` is the drawing, and `icon-small.svg` the simpler one for 40 pixels and under |
+| `.github/smoke.mjs` | Opens a built app to check it was packed right |
 | `.github/attach.sh` | Adds the built apps to a release |
 | `test` | Tests, a stand-in Jellyfin server and a short sample video |
 
-The sign-in token, AniList token and GitHub key are encrypted by Windows, or on Linux by KWallet or GNOME Keyring. A Linux desktop with neither gives them hardly any protection on disk. The Jellyfin token never reaches the page, the command line or a web address. The password is never saved. Server addresses and tokens don't belong in this repo.
+The sign-in token, AniList token and GitHub key are encrypted by Windows, or on Linux by KWallet or GNOME Keyring. A Linux desktop with neither gives them hardly any protection on disk. The Jellyfin token never reaches the page, the command line or a web address. The password is never saved. It's only sent without encryption to a home network, or to an address typed with `http://` that doesn't offer `https`. Server addresses and tokens don't belong in this repo.
 
 Season matching uses [Fribb's anime-lists](https://github.com/Fribb/anime-lists), which Serenity downloads once a week.

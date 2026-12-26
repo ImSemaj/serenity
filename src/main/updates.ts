@@ -21,10 +21,12 @@ export interface KeyFile {
 
 type Updater = Pick<AppUpdater, 'setFeedURL' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'autoDownload' | 'autoInstallOnAppQuit' | 'logger'>
 
-/** Keeps Serenity up to date from its private repo, with a key that can only read that one repo. */
+/** Keeps Serenity up to date from GitHub. While the repo is private, that takes a key that can only read that one repo. */
 export class Updates {
   private state: Pick<UpdateStatus, 'state' | 'version' | 'problem'> = { state: 'idle' }
   private hasKey = false
+  /** Unknown until GitHub has answered once. */
+  private isPublic?: boolean
   private timer?: NodeJS.Timeout
   private checking?: Promise<void>
 
@@ -46,13 +48,15 @@ export class Updates {
   }
 
   status(): UpdateStatus {
-    return { supported: this.updater !== undefined, hasKey: this.hasKey, ...this.state }
+    return { supported: this.updater !== undefined, locked: this.isPublic === false, hasKey: this.hasKey, ...this.state }
   }
 
   async start() {
-    const key = await this.key.read()
-    if (!key || !this.updater) return
-    this.use(key)
+    this.hasKey = (await this.key.read()) !== undefined
+    if (!this.updater) return
+    this.updater.autoDownload = false // So a download only ever starts in one place.
+    this.updater.autoInstallOnAppQuit = this.automatic()
+    this.timer = setInterval(() => void this.check(), CHECK_EVERY_MS)
     void this.check()
   }
 
@@ -67,15 +71,14 @@ export class Updates {
     if (response.status === 401) throw new FriendlyError('GitHub didn’t accept that key. Copy all of it and try again.')
     if (!response.ok) throw new FriendlyError('That key can’t see the Serenity repo. Give it access to that repo, with Contents set to read-only.')
     await this.key.write(key)
-    this.use(key)
+    this.hasKey = true
     void this.check()
   }
 
   async forgetKey() {
-    clearInterval(this.timer)
     this.hasKey = false
     await this.key.write(undefined)
-    this.set({ state: 'idle' })
+    this.set(this.isPublic ? this.state : { state: 'idle' })
   }
 
   /** Call after the setting changes. */
@@ -112,20 +115,21 @@ export class Updates {
     clearInterval(this.timer)
   }
 
-  private use(key: string) {
-    if (!this.updater) return
-    this.hasKey = true
-    this.updater.setFeedURL({ provider: 'github', ...REPO, private: true, token: key, ...this.feed })
-    this.updater.autoDownload = false // So a download only ever starts in one place.
-    this.updater.autoInstallOnAppQuit = this.automatic()
-    clearInterval(this.timer)
-    this.timer = setInterval(() => void this.check(), CHECK_EVERY_MS)
+  /** Asks GitHub without a key. Any other answer, such as asking too often, leaves things as they were. */
+  private async askIfPublic() {
+    const response = await this.fetchFn(`https://api.github.com/repos/${REPO.owner}/${REPO.repo}`, { signal: AbortSignal.timeout(15_000) }).catch(() => undefined)
+    if (response?.ok) this.isPublic = true
+    else if (response?.status === 404) this.isPublic = false
   }
 
   private async look() {
-    if (!this.updater || !this.hasKey || this.state.state === 'downloading' || this.state.state === 'ready') return
+    if (!this.updater || this.state.state === 'downloading' || this.state.state === 'ready') return
     this.set({ state: 'checking' })
     try {
+      await this.askIfPublic()
+      const key = this.isPublic ? undefined : await this.key.read()
+      if (this.isPublic === false && !key) return this.set({ state: 'idle' })
+      this.updater.setFeedURL({ provider: 'github', ...REPO, private: key !== undefined, ...(key && { token: key }), ...this.feed })
       const found = await this.updater.checkForUpdates()
       if (!found?.isUpdateAvailable) return this.set({ state: 'current' })
       this.set({ state: 'available', version: found.updateInfo.version })

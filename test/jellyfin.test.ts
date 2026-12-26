@@ -1,5 +1,7 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks, upNext } from '../src/main/jellyfin'
+import { addressesFor, authHeader, cleanServer, deviceIdFor, Jellyfin, toMs, toTicks, upNext } from '../src/main/jellyfin'
 import { type Settings, settingsFrom } from '../src/shared/settings'
 import type { Browse } from '../src/shared/types'
 import { fakeJellyfin, TOKEN } from './fake-jellyfin'
@@ -18,6 +20,19 @@ describe('addresses', () => {
     ['https://example.com/jellyfin/web/#/home', 'https://example.com/jellyfin'],
   ])('cleans %s', (input, expected) => expect(cleanServer(input)).toBe(expected))
 
+  it.each([
+    ['jellyfin.example.com', ['https://jellyfin.example.com']], // Never plain http unless it's typed out.
+    ['8.8.8.8:8096', ['https://8.8.8.8:8096']],
+    ['172.32.0.1', ['https://172.32.0.1']],
+    ['http://jellyfin.example.com', ['https://jellyfin.example.com', 'http://jellyfin.example.com']],
+    ['HTTPS://nas:8920', ['https://nas:8920']],
+    ['192.168.1.10:8096', ['https://192.168.1.10:8096', 'http://192.168.1.10:8096']],
+    ['nas:8096', ['https://nas:8096', 'http://nas:8096']],
+    ['tower.local', ['https://tower.local', 'http://tower.local']],
+    ['100.100.1.2:8096', ['https://100.100.1.2:8096', 'http://100.100.1.2:8096']], // Tailscale.
+    ['[fd00::1]:8096', ['https://[fd00::1]:8096', 'http://[fd00::1]:8096']],
+  ])('tries %s safely', (input, expected) => expect(addressesFor(input)).toEqual(expected))
+
   it('explains an empty or broken address', () => {
     expect(() => cleanServer(' ')).toThrow('Enter your Jellyfin address.')
     expect(() => cleanServer('http://')).toThrow('doesn’t look right')
@@ -29,6 +44,42 @@ describe('sign-in', () => {
     const client = await signIn(server.url)
     expect(client.session).toMatchObject({ serverName: 'James-Server', userName: 'james', token: TOKEN })
     expect(await client.continueWatching()).toMatchObject([{ name: 'The river turns', show: 'Lantern Tide', resumeMs: 12_000 }])
+  })
+  /** Stands in for a server on the internet, and keeps what was sent over plain http. */
+  const internet = (secure: boolean) => {
+    const plain: string[] = []
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      if (url.startsWith('http:')) plain.push(String(init?.body ?? ''))
+      if (url.startsWith('https:') && !secure) throw new Error('refused')
+      return fetch(url.replace(/^https?:\/\/jellyfin\.example\.com/, server.url), init)
+    }
+    return { plain, open: (address: string) => Jellyfin.signIn(address, 'james', 'right', 'install', '0.1.0', fetchFn) }
+  }
+  it('uses https when the address was typed without it', async () => {
+    for (const address of ['jellyfin.example.com', 'http://jellyfin.example.com']) {
+      const { plain, open } = internet(true)
+      expect((await open(address)).session.server).toBe('https://jellyfin.example.com')
+      expect(plain).toEqual([])
+    }
+  })
+  it('never falls back to plain http on the internet by itself', async () => {
+    const { plain, open } = internet(false)
+    await expect(open('jellyfin.example.com')).rejects.toThrow('securely')
+    expect(plain).toEqual([])
+    expect((await open('http://jellyfin.example.com')).session.server).toBe('http://jellyfin.example.com') // Asked for.
+  })
+  it('sends nothing private on to where a redirect points', async () => {
+    const reached: string[] = []
+    const other = createServer((request, response) => void (reached.push(String(request.headers.authorization)), response.end('{"Version":"12"}'))).listen(0)
+    const port = (other.address() as AddressInfo).port
+    const moved = createServer((_request, response) => void response.writeHead(307, { location: `http://127.0.0.1:${port}/` }).end()).listen(0)
+    const address = `http://127.0.0.1:${(moved.address() as AddressInfo).port}`
+    await expect(signIn(address)).rejects.toThrow('Can’t reach Jellyfin')
+    const { session } = await signIn(server.url)
+    await expect(new Jellyfin({ ...session, server: address }, '0.1.0', fetch).continueWatching()).rejects.toThrow('Can’t reach Jellyfin')
+    expect(reached).toEqual([])
+    other.close()
+    moved.close()
   })
   it('says when the password is wrong', () => expect(signIn(server.url, 'nope')).rejects.toThrow('username or password is wrong'))
   it('says when nothing answers', () => expect(signIn('http://127.0.0.1:9')).rejects.toThrow('Can’t reach Jellyfin'))

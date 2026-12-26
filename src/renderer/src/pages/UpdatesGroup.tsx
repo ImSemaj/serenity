@@ -32,23 +32,24 @@ export function UpdatesGroup({ version, status, onAutomatic }: { version?: strin
   }
 
   if (!status) return null
-  const entering = opened || (!status.hasKey && status.supported)
+  const ready = status.supported && (!status.locked || status.hasKey)
+  const entering = status.locked && status.supported && (opened || !status.hasKey)
   return (
     <Group title="Updates">
-      <Option label={`Version ${version ?? ''}`} help={status.supported ? (status.hasKey ? words(status) : 'Updates need a key, because Serenity’s repo is private.') : 'This copy can’t update itself. The installed app can.'}>
-        {status.hasKey && status.state === 'ready' && <button className="solid" onClick={() => run(window.serenity.installUpdate())}>Restart and update</button>}
-        {status.hasKey && status.state === 'available' && <button className="solid" onClick={() => run(window.serenity.downloadUpdate())}>Download</button>}
-        {status.hasKey && ['idle', 'current', 'failed'].includes(status.state) && <button className="soft" onClick={() => run(window.serenity.checkForUpdates())}>Check now</button>}
+      <Option label={`Version ${version ?? ''}`} help={status.supported ? (ready ? words(status) : 'Updates need a key, because Serenity’s repo is private.') : 'This copy can’t update itself. The installed app can.'}>
+        {ready && status.state === 'ready' && <button className="solid" onClick={() => run(window.serenity.installUpdate())}>Restart and update</button>}
+        {ready && status.state === 'available' && <button className="solid" onClick={() => run(window.serenity.downloadUpdate())}>Download</button>}
+        {ready && ['idle', 'current', 'failed'].includes(status.state) && <button className="soft" onClick={() => run(window.serenity.checkForUpdates())}>Check now</button>}
       </Option>
-      {status.hasKey && (
+      {ready && (
         <Option label="Install updates automatically" help="Installs the next time you close the app.">
           <Switch label="Install updates automatically" on={settings.updates} onFlip={onAutomatic} />
         </Option>
       )}
-      {status.supported && (
-        <Option label="GitHub key" help={status.hasKey ? 'Read-only, and only for Serenity’s repo.' : 'On GitHub, choose “Only select repositories”, pick serenity, then generate the key.'}>
+      {status.supported && (status.locked || status.hasKey) && (
+        <Option label="GitHub key" help={!status.locked ? 'Only needed while Serenity’s repo is private.' : status.hasKey ? 'Read-only, and only for Serenity’s repo.' : 'On GitHub, choose “Only select repositories”, pick serenity, then generate the key.'}>
           {status.hasKey && <button className="soft" onClick={() => run(window.serenity.forgetUpdateKey())}>Remove</button>}
-          <button className="soft" onClick={() => void openGitHub()}>{status.hasKey ? 'Replace' : 'Make a key'}</button>
+          {status.locked && <button className="soft" onClick={() => void openGitHub()}>{status.hasKey ? 'Replace' : 'Make a key'}</button>}
         </Option>
       )}
       {entering && <CodeBox label="Paste the key from GitHub" help="GitHub shows it only once. Serenity keeps it encrypted on this PC." onSave={save} />}

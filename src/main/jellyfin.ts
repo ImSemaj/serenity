@@ -63,6 +63,38 @@ export function cleanServer(input: string): string {
   return (url.origin + url.pathname).replace(/\/web(\/.*)?$/i, '').replace(/\/+$/, '')
 }
 
+/** An address inside the home or a private network, where plain http is normal. */
+function isLocal(host: string): boolean {
+  if (host.startsWith('[')) return host === '[::1]' || /^\[(f[cd]|fe[89ab])/.test(host)
+  const [a = 0, b = 0] = host.split('.').map(Number)
+  if (/^\d+(\.\d+){3}$/.test(host)) return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128)
+  return !host.includes('.') || /\.(local|localhost|localdomain|lan|home|internal|home\.arpa)$/.test(host)
+}
+
+/** The addresses to try, best first. https always comes first, and plain http to the internet has to be typed out. */
+export function addressesFor(input: string): string[] {
+  const typed = /^(https?):\/\//i.exec(input.trim())?.[1]?.toLowerCase()
+  const address = cleanServer(input)
+  if (typed === 'https') return [address]
+  const secure = address.replace(/^http:/, 'https:')
+  return typed === 'http' || isLocal(new URL(address).hostname) ? [secure, address] : [secure]
+}
+
+/** Finds Jellyfin at one of these addresses, before anything private is sent there. */
+async function findServer(addresses: string[], fetchFn: Fetch): Promise<{ server: string; name: string }> {
+  let answered = false
+  for (const server of addresses) {
+    const info = await request(fetchFn, `${server}/System/Info/Public`).catch(() => undefined)
+    if (!info) continue
+    answered = true
+    const about = (await info.json().catch(() => null)) as { ServerName?: string; Version?: string } | null
+    if (info.ok && about?.Version) return { server, name: about.ServerName ?? 'Jellyfin' }
+  }
+  if (answered) throw new FriendlyError('Something answered at that address, but it isn’t Jellyfin.')
+  if (addresses.every((address) => address.startsWith('https:'))) throw new FriendlyError('Can’t reach Jellyfin securely at that address. Check it, or start it with http:// to connect without encryption.')
+  throw new FriendlyError(UNREACHABLE)
+}
+
 /** Jellyfin allows one sign-in per device ID, so each user on this PC gets their own. */
 export const deviceIdFor = (installId: string, userName: string) =>
   createHash('sha256').update(`${installId}:${userName.toLowerCase()}`).digest('hex').slice(0, 32)
@@ -82,12 +114,9 @@ export class Jellyfin {
   ) {}
 
   static async signIn(address: string, userName: string, password: string, installId: string, version: string, fetchFn: Fetch): Promise<Jellyfin> {
-    const server = cleanServer(address)
+    const addresses = addressesFor(address)
     if (!userName.trim()) throw new FriendlyError('Enter your Jellyfin username.')
-
-    const info = await request(fetchFn, `${server}/System/Info/Public`)
-    const about = (await info.json().catch(() => null)) as { ServerName?: string; Version?: string } | null
-    if (!info.ok || !about?.Version) throw new FriendlyError('Something answered at that address, but it isn’t Jellyfin.')
+    const { server, name } = await findServer(addresses, fetchFn)
 
     const deviceId = deviceIdFor(installId, userName.trim())
     const response = await request(fetchFn, `${server}/Users/AuthenticateByName`, {
@@ -100,7 +129,7 @@ export class Jellyfin {
 
     const body = (await response.json()) as { AccessToken: string; User: { Id: string; Name: string } }
     return new Jellyfin(
-      { server, serverName: about.ServerName ?? 'Jellyfin', userId: body.User.Id, userName: body.User.Name, deviceId, token: body.AccessToken },
+      { server, serverName: name, userId: body.User.Id, userName: body.User.Name, deviceId, token: body.AccessToken },
       version,
       fetchFn,
     )
@@ -479,11 +508,14 @@ function subtitleExtension(codec?: string) {
   return name
 }
 
+const UNREACHABLE = 'Can’t reach Jellyfin. Check the address and that the server is running.'
+
 async function request(fetchFn: Fetch, url: string, init: RequestInit = {}): Promise<Response> {
   try {
-    return await fetchFn(url, { ...init, signal: AbortSignal.timeout(10_000) })
+    // Electron would send the password or token on to wherever a redirect points, so none are followed.
+    return await fetchFn(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) })
   } catch {
     // The original error can hold the address and headers, so it is not passed on.
-    throw new FriendlyError('Can’t reach Jellyfin. Check the address and that the server is running.')
+    throw new FriendlyError(UNREACHABLE)
   }
 }

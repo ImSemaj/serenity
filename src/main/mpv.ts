@@ -77,7 +77,16 @@ export class Mpv extends EventEmitter<{ event: [MpvEvent]; exit: [{ crashed: boo
     return this.starting
   }
 
-  async command(...command: unknown[]): Promise<unknown> {
+  command(...command: unknown[]): Promise<unknown> {
+    return this.send(command)
+  }
+
+  /** Plays an address. The options are for this file only, so nothing else opened in mpv gets them. */
+  load(url: string, options: Record<string, string>) {
+    return this.send({ name: 'loadfile', url, flags: 'replace', options })
+  }
+
+  private async send(command: unknown[] | object): Promise<unknown> {
     const socket = this.socket
     if (!socket || socket.destroyed) throw new Error('mpv is not running')
     const id = this.nextId++

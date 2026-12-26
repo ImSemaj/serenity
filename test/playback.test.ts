@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Settings } from '../src/shared/settings'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -117,6 +119,19 @@ describe.skipIf(!path)('playback with real mpv', { timeout: 40_000 }, () => {
     await until(() => position() >= 0)
     expect(await selected('audio')).toMatchObject({ lang: 'jpn' })
     expect(await selected('sub')).toMatchObject({ lang: 'eng' })
+  })
+
+  it('keeps the sign-in away from anything else opened in mpv', async () => {
+    const sent: unknown[] = []
+    const other = createServer((request, response) => void (sent.push(request.headers.authorization), response.writeHead(404).end())).listen(0)
+    await playback.play(jellyfin, movie, { audio: '', subtitles: 'eng' }, 0)
+    await until(() => position() >= 0)
+    expect(await mpv.command('get_property', 'http-header-fields')).toEqual([`Authorization: ${jellyfin.authorization}`]) // In one piece.
+    await mpv.command('loadfile', `http://127.0.0.1:${(other.address() as AddressInfo).port}/link.mp4`)
+    await until(() => sent.length > 0)
+    expect(sent.every((header) => header === undefined)).toBe(true)
+    expect(await mpv.command('get_property', 'http-header-fields')).toEqual([])
+    other.close()
   })
 
   it('turns subtitles off when asked', async () => {

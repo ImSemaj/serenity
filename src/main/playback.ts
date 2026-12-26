@@ -69,8 +69,6 @@ export class Playback {
       await this.finish({ following: true })
       await this.mpv.ensure()
 
-      // Sent over the pipe so the token never shows in an address or a command line.
-      await this.mpv.set('http-header-fields', [`Authorization: ${jellyfin.authorization}`])
       await this.mpv.set('start', startMs > 0 ? (startMs / 1000).toFixed(3) : 'none')
       await this.mpv.set('force-media-title', titleText(title))
       await this.mpv.set('alang', CODES[languages.audio] ?? [])
@@ -83,7 +81,8 @@ export class Playback {
         title, info, picks, languages, chosen, segments: [], skipped: new Set(), jellyfin, loaded: false, positionMs: startMs, durationMs: title.runtimeMs, paused: false, queue: Promise.resolve(),
       }
       this.current = current
-      const reply = (await this.mpv.command('loadfile', info.url, 'replace')) as { playlist_entry_id?: number } | null
+      // Sent over the pipe so the token never shows in an address or a command line. mpv splits lists at commas, unless they're escaped.
+      const reply = (await this.mpv.load(info.url, { 'http-header-fields': `Authorization: ${jellyfin.authorization}`.replaceAll(',', '\\,') })) as { playlist_entry_id?: number } | null
       current.entry = reply?.playlist_entry_id
       this.checkLoaded()
     })

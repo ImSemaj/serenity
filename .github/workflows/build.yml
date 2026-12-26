@@ -31,6 +31,7 @@ jobs:
       - run: choco install mpv --no-progress -y
       - run: npm test
       - run: npm run dist:win
+      - run: node .github/smoke.mjs dist/win-unpacked/Serenity.exe
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:
@@ -60,6 +61,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q mpv
       - run: npm test
       - run: npm run dist:linux
+      - run: xvfb-run -a node .github/smoke.mjs dist/linux-unpacked/serenity
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:

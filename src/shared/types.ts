@@ -114,6 +114,8 @@ export interface NowPlaying {
 export interface UpdateStatus {
   /** Whether this copy of Serenity can replace itself. */
   supported: boolean
+  /** The repo is private, so updates need a key. */
+  locked: boolean
   hasKey: boolean
   state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'
   version?: string
