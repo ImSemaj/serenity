@@ -5,6 +5,7 @@
   "private": true,
   "description": "A clean Jellyfin desktop client that plays through mpv",
   "author": "ImSemaj",
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",

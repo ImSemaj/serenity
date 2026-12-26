@@ -48,3 +48,7 @@ Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the 
 ## Building it yourself
 
 See [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## License
+
+[MIT](LICENSE). Reuse it however you like, as long as you keep the license notice. mpv and the other projects above keep their own licenses.
