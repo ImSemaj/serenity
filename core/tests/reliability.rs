@@ -11,7 +11,8 @@ use serenity_core::now_ms;
 use serenity_core::outbox::{Outbox, Reporter};
 use serenity_core::playback::JellyfinId;
 use serenity_core::types::{Library, Title};
-use serenity_core::vault::Vault;
+use serenity_core::vault::{Store, Vault};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -38,6 +39,15 @@ fn until<T>(what: &str, check: impl Fn() -> Option<T>) -> T {
     }
 }
 
+type Secrets = Arc<Mutex<HashMap<String, String>>>;
+thread_local! {
+    /// Each test has its own password store, which is still there after a restart.
+    static SECRETS: Secrets = Secrets::default();
+}
+fn store() -> Store {
+    Store::Pretend(SECRETS.with(Clone::clone))
+}
+
 struct Desk {
     app: Arc<App>,
     events: Arc<Mutex<Vec<(String, Value)>>>,
@@ -45,9 +55,12 @@ struct Desk {
 
 impl Desk {
     fn open(data: &PathBuf) -> Self {
+        Self::open_with(data, store())
+    }
+    fn open_with(data: &PathBuf, store: Store) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
         let seen = events.clone();
-        let setup = Setup { data: data.clone(), cache: data.join("cache"), mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, files_only: true, report_every: Duration::from_secs(1) };
+        let setup = Setup { data: data.clone(), cache: data.join("cache"), mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, store, report_every: Duration::from_secs(1) };
         let app = App::open(setup, Arc::new(move |name, details| seen.lock().unwrap().push((name.into(), details))));
         app.start_player().unwrap();
         app.playback().unwrap().surface_ready();
@@ -55,7 +68,7 @@ impl Desk {
     }
     fn signed_in(data: &PathBuf, server: &Fake) -> Self {
         let desk = Self::open(data);
-        desk.call("sign-in", json!({ "server": server.url, "user": "james", "password": "right" }));
+        sign_in(&desk, server, "james");
         desk
     }
     fn call(&self, method: &str, args: Value) -> Value {
@@ -253,7 +266,7 @@ fn a_crash_keeps_your_place() {
     desk.call("seek", json!({ "to": 15_000 }));
     desk.at(17.0);
     let copy = folder(); // What a crash would leave behind.
-    for name in ["settings.json", "progress.json", "jellyfin.secret"] {
+    for name in ["settings.json", "progress.json"] {
         std::fs::copy(data.join(name), copy.join(name)).unwrap();
     }
     drop(desk);
@@ -368,8 +381,11 @@ impl Lists {
         Self { fake: Arc::new(FakeAniList { saves: Mutex::default(), refuse: Mutex::default() }), data: folder() }
     }
     fn open(&self) -> AniList {
+        self.open_with(store())
+    }
+    fn open_with(&self, store: Store) -> AniList {
         let entry: Entry = serde_json::from_value(json!({ "anilist": 1, "type": "TV", "tvdb": 7, "season": { "tvdb": 1 } })).unwrap();
-        AniList::open(self.data.join("anilist.json"), Arc::new(Vault::new(self.data.clone(), true)), self.fake.clone(), Arc::new(move || Ok(vec![entry.clone()])), Arc::new(|_| {})).0
+        AniList::open(self.data.join("anilist.json"), Arc::new(Vault::new(store, self.data.clone())), self.fake.clone(), Arc::new(move || Ok(vec![entry.clone()])), Arc::new(|_| {})).0
     }
     fn saves(&self) -> Vec<(String, i64)> {
         self.fake.saves.lock().unwrap().clone()
@@ -558,4 +574,79 @@ fn suggests_only_what_fits() {
     let desk = Desk::signed_in(&data, &server);
     // Everything here is 30 seconds long but has no picture, so nothing is suggested, and nothing breaks.
     assert_eq!(desk.call("suggest", json!({ "minutes": 30 })), json!([]));
+}
+
+// Sign-ins are encrypted by the system, or not saved at all.
+
+fn sign_in(desk: &Desk, server: &Fake, user: &str) {
+    desk.call("sign-in", json!({ "server": server.url, "user": user, "password": "right" }));
+}
+/// Every file Serenity wrote that has this in it.
+fn files_with(folder: &std::path::Path, secret: &str) -> Vec<PathBuf> {
+    let files = std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path());
+    files.flat_map(|path| if path.is_dir() { files_with(&path, secret) } else if String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains(secret) { vec![path] } else { vec![] }).collect()
+}
+
+#[test]
+fn without_a_password_store_the_sign_in_is_never_written_down() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::open_with(&data, Store::Missing);
+    sign_in(&desk, &server, "james");
+    assert!(desk.last("warning").unwrap()["message"].as_str().unwrap().contains("sign in again next time"));
+    desk.call("watching", json!({})); // It works until Serenity closes.
+    desk.app.close();
+    drop(desk);
+    assert_eq!(files_with(&data, TOKEN), Vec::<PathBuf>::new());
+    let desk = Desk::open_with(&data, Store::Missing);
+    assert!(desk.call("account", json!({})).is_null());
+    assert_eq!(desk.call("last-account", json!({})), json!({ "server": server.url, "user": "james" }));
+}
+
+#[test]
+fn a_sign_in_left_in_a_plain_file_moves_to_the_store() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::signed_in(&data, &server);
+    desk.app.close();
+    drop(desk);
+    SECRETS.with(|secrets| secrets.lock().unwrap().clear());
+    std::fs::write(data.join("jellyfin.secret"), TOKEN).unwrap();
+    for _ in 0..2 {
+        assert!(!Desk::open(&data).call("account", json!({})).is_null());
+        assert_eq!(files_with(&data, TOKEN), Vec::<PathBuf>::new());
+    }
+    // With nowhere to move it, it still works this once.
+    std::fs::write(data.join("jellyfin.secret"), TOKEN).unwrap();
+    assert!(!Desk::open_with(&data, Store::Missing).call("account", json!({})).is_null());
+    assert_eq!(files_with(&data, TOKEN), Vec::<PathBuf>::new());
+    assert!(Desk::open_with(&data, Store::Missing).call("account", json!({})).is_null());
+}
+
+#[test]
+fn an_older_sign_in_in_the_store_is_never_used_for_someone_else() {
+    let (server, data) = (Fake::start(), folder());
+    sign_in(&Desk::open(&data), &server, "james");
+    // The store doesn't answer while someone else signs in, and is back the next time.
+    sign_in(&Desk::open_with(&data, Store::Missing), &server, "dad");
+    let desk = Desk::open(&data);
+    assert!(desk.call("account", json!({})).is_null());
+    sign_in(&desk, &server, "dad");
+    drop(desk);
+    assert_eq!(Desk::open(&data).call("account", json!({}))["userName"], "dad");
+}
+
+#[test]
+fn anilist_asks_to_be_connected_again_and_keeps_the_queue() {
+    let (server, lists) = (Fake::start(), Lists::new());
+    let james = person(&server, "james");
+    let list = lists.open_with(Store::Missing);
+    list.connect("a").unwrap();
+    drop(list);
+    let list = lists.open_with(Store::Missing);
+    assert_eq!((list.status()["name"].clone(), list.status()["expired"].clone()), (Value::Null, json!(true)));
+    list.finished(&episode("ep1"), &who(&james));
+    list.sync(Some(&james), &allow("Anime"));
+    assert!(lists.saves().is_empty());
+    list.connect("a").unwrap();
+    list.sync(Some(&james), &allow("Anime"));
+    assert_eq!(lists.saves(), [("a".to_string(), 1)]);
 }

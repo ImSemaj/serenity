@@ -27,7 +27,7 @@ Don't suggest or build these: light mode, HDR, transcoding, offline downloads, L
 
 - This repo is public. No real server addresses, tokens, keys or personal details, including in tests, examples and logs.
 - The Jellyfin token never reaches the screens, a command line, a web address or a log. Only `core` may hold it. mpv gets it as a header, never as part of an address.
-- Tokens are encrypted on disk. The password is never saved.
+- Tokens are encrypted on disk by the system's password store, or not saved at all. The password is never saved.
 - No new outside service, tracking or telemetry.
 
 ### Your place in a title

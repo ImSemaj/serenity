@@ -21,7 +21,7 @@ You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Sk
 ## Privacy
 
 - Your password is never saved. It's only sent without encryption on a home network, or if you type an address starting with `http://` and the server doesn't offer `https`.
-- Your sign-ins are kept in KWallet or GNOME Keyring. Without either of those, they go in a file that only your account can read, and Serenity tells you so.
+- Your sign-ins are encrypted by KWallet or GNOME Keyring. Without either of those, Serenity doesn't save them and asks you to sign in each time.
 - Serenity talks to your Jellyfin server, plus AniList, GitHub and Discord if you use AniList or Discord. There's no tracking.
 
 ## Credits

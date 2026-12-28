@@ -16,6 +16,7 @@ use crate::settings::{Settings, Sort};
 use crate::shade::shade_of_file;
 use crate::tracks::{Picks, Remembered, TrackKind, choose};
 use crate::types::{Code, Friendly, Kind, Library, Result, Title};
+pub use crate::vault::Store;
 use crate::vault::Vault;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,8 @@ use std::time::Duration;
 struct Saved {
     install_id: String,
     session: Option<Session>,
+    /// The password store never got this sign-in, so it has to be asked for again.
+    unstored: bool,
     window: Value,
     settings: Settings,
     /// Tracks picked in each show, by server, person and show.
@@ -47,8 +50,8 @@ pub struct Setup {
     pub mpv_options: Vec<(&'static str, &'static str)>,
     /// Where to write what mpv says, to find out why something won't play.
     pub mpv_log: Option<PathBuf>,
-    /// Tests don't touch the real password store.
-    pub files_only: bool,
+    /// Where sign-ins are kept.
+    pub store: Store,
     pub report_every: Duration,
 }
 
@@ -89,7 +92,7 @@ fn value(value: impl Serialize) -> Result<Value> {
 }
 
 impl App {
-    pub fn open(setup: Setup, emit: Emit) -> Arc<Self> {
+    pub fn open(mut setup: Setup, emit: Emit) -> Arc<Self> {
         let http = Http::default();
         let mut problems = Vec::new();
         let (mut saved, message) = Kept::<Saved>::open(setup.data.join("settings.json"));
@@ -97,7 +100,7 @@ impl App {
         let (outbox, message) = Outbox::open(setup.data.join("progress.json"), random_id());
         problems.extend(message);
         let outbox = Arc::new(outbox);
-        let vault = Arc::new(Vault::new(setup.data.clone(), setup.files_only));
+        let vault = Arc::new(Vault::new(std::mem::replace(&mut setup.store, Store::Missing), setup.data.clone()));
         if saved.data.install_id.is_empty() {
             saved.data.install_id = random_id();
             let _ = saved.save();
@@ -107,10 +110,13 @@ impl App {
         let tell = emit.clone();
         let (anilist, message) = AniList::open(setup.data.join("anilist.json"), vault.clone(), Arc::new(http.clone()), Arc::new(move || ids.load()), Arc::new(move |message| tell("warning", json!({ "message": message }))));
         problems.extend(message);
-        let jellyfin = saved.data.session.clone().and_then(|session| {
-            let token = vault.get("jellyfin")?;
-            Some(Arc::new(Jellyfin::new(Session { token, ..session }, http.clone())))
-        });
+        let mut unstored = saved.data.unstored;
+        let token = vault.reopen("jellyfin", &mut unstored);
+        if unstored != saved.data.unstored {
+            saved.data.unstored = unstored;
+            let _ = saved.save();
+        }
+        let jellyfin = saved.data.session.clone().zip(token).map(|(session, token)| Arc::new(Jellyfin::new(Session { token, ..session }, http.clone())));
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             let owner = me.clone();
             let discord = Discord::new(Arc::new(move |title| owner.upgrade()?.jellyfin().ok()?.public_poster(title)));
@@ -382,15 +388,17 @@ impl App {
     pub fn call(&self, method: &str, args: &Value) -> Result<Value> {
         match method {
             "account" => Ok(self.jellyfin().map_or(Value::Null, |jellyfin| Self::account(&jellyfin))),
+            // Fills in the sign-in page, when it's only the password that's missing.
+            "last-account" => value(lock(&self.saved).data.session.as_ref().map(|session| json!({ "server": session.server, "user": session.user_name }))),
             "problems" => value(std::mem::take(&mut *lock(&self.problems))),
             "sign-in" => {
                 let install_id = lock(&self.saved).data.install_id.clone();
                 let jellyfin = Jellyfin::sign_in(&arg::<String>(args, "server")?, &arg::<String>(args, "user")?, &arg::<String>(args, "password")?, &install_id, self.http.clone())?;
-                let in_store = self.vault.set("jellyfin", &jellyfin.session.token).map_err(|_| Friendly::new("The sign-in couldn’t be saved on this PC."))?;
-                if !in_store && !self.setup.files_only {
-                    (self.emit)("warning", json!({ "message": "No password store such as KWallet answered, so your sign-in is in a file only your account can read." }));
+                let stored = self.vault.set("jellyfin", &jellyfin.session.token);
+                if !stored {
+                    (self.emit)("warning", json!({ "message": "Serenity will ask you to sign in again next time. It only saves sign-ins in KWallet or GNOME Keyring, and neither one answered." }));
                 }
-                self.change(|saved| saved.session = Some(jellyfin.session.clone()));
+                self.change(|saved| (saved.session, saved.unstored) = (Some(jellyfin.session.clone()), !stored));
                 *lock(&self.libraries) = None;
                 let account = Self::account(&jellyfin);
                 *lock(&self.jellyfin) = Some(Arc::new(jellyfin));

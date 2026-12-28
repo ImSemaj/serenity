@@ -1,50 +1,81 @@
 //! Sign-ins go in the system's own password store: KWallet or GNOME Keyring on Linux, Credential Manager on Windows.
+//! Without one they last until Serenity closes. They're never written anywhere else, because nothing else would encrypt them.
+use crate::lock;
+use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 const SERVICE: &str = "Serenity";
 
+type Secrets = Mutex<HashMap<String, String>>;
+
+pub enum Store {
+    System,
+    /// Tests bring their own, which outlasts closing Serenity like the real one does.
+    Pretend(Arc<Secrets>),
+    Missing,
+}
+
 pub struct Vault {
-    folder: PathBuf,
-    /// Tests, and anyone without a password store, use files only this account can read.
-    files_only: bool,
+    store: Store,
+    /// What the store didn't take.
+    unstored: Secrets,
+    /// Earlier alphas could leave sign-ins here, readable by anyone who got hold of the file.
+    old_files: PathBuf,
 }
 
 impl Vault {
-    pub fn new(folder: PathBuf, files_only: bool) -> Self {
-        Self { folder, files_only }
+    pub fn new(store: Store, old_files: PathBuf) -> Self {
+        Self { store, unstored: Secrets::default(), old_files }
     }
 
-    fn entry(&self, name: &str) -> Option<keyring::Entry> {
-        if self.files_only { None } else { keyring::Entry::new(SERVICE, name).ok() }
-    }
-
-    fn file(&self, name: &str) -> PathBuf {
-        self.folder.join(format!("{name}.secret"))
+    fn old_file(&self, name: &str) -> PathBuf {
+        self.old_files.join(format!("{name}.secret"))
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
-        self.entry(name).and_then(|entry| entry.get_password().ok()).or_else(|| fs::read_to_string(self.file(name)).ok()).filter(|secret| !secret.is_empty())
+        // First, because the store can still hold an older one.
+        lock(&self.unstored).get(name).cloned().or_else(|| match &self.store {
+            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.get_password()).ok(),
+            Store::Pretend(secrets) => lock(secrets).get(name).cloned(),
+            Store::Missing => None,
+        })
     }
 
-    /// Gives back whether the system's store has it. False means it's in a private file instead.
-    pub fn set(&self, name: &str, secret: &str) -> std::io::Result<bool> {
-        if self.entry(name).is_some_and(|entry| entry.set_password(secret).is_ok()) {
-            let _ = fs::remove_file(self.file(name));
-            return Ok(true);
+    /// Gives back whether it's still there after a restart.
+    pub fn set(&self, name: &str, secret: &str) -> bool {
+        let stored = match &self.store {
+            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.set_password(secret)).is_ok(),
+            Store::Pretend(secrets) => {
+                lock(secrets).insert(name.into(), secret.into());
+                true
+            }
+            Store::Missing => false,
+        };
+        let mut unstored = lock(&self.unstored);
+        if stored { unstored.remove(name) } else { unstored.insert(name.into(), secret.into()) };
+        let _ = fs::remove_file(self.old_file(name));
+        stored
+    }
+
+    /// The one from last time. `unstored` says the store never got it, so whatever is in there is older and could be someone else's.
+    pub fn reopen(&self, name: &str, unstored: &mut bool) -> Option<String> {
+        match fs::read_to_string(self.old_file(name)) {
+            Ok(old) if !old.is_empty() => *unstored = !self.set(name, &old),
+            _ if *unstored => return None,
+            _ => {}
         }
-        fs::create_dir_all(&self.folder)?;
-        let mut file = crate::files::private(&self.file(name))?;
-        file.write_all(secret.as_bytes())?;
-        file.sync_all()?;
-        Ok(false)
+        self.get(name)
     }
 
     pub fn forget(&self, name: &str) {
-        if let Some(entry) = self.entry(name) {
-            let _ = entry.delete_credential();
+        match &self.store {
+            Store::System => drop(keyring::Entry::new(SERVICE, name).and_then(|entry| entry.delete_credential())),
+            Store::Pretend(secrets) => drop(lock(secrets).remove(name)),
+            Store::Missing => {}
         }
-        let _ = fs::remove_file(self.file(name));
+        lock(&self.unstored).remove(name);
+        let _ = fs::remove_file(self.old_file(name));
     }
 }
