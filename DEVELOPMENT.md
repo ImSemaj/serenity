@@ -16,7 +16,11 @@ cargo build --release
 | `cargo clippy --all-targets` | Checks the code for common mistakes |
 | `./install.sh` | Adds the built app to your app menu. Run it again to update |
 
-GitHub doesn't build or test this branch yet.
+GitHub runs the tests and builds the app on every pull request, and checks that it starts. To try that build, open the pull request's **Checks** tab, then **Build**, and download `serenity-rust.tar.gz` under **Artifacts**. It's kept for two weeks. Then:
+
+```
+tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
+```
 
 ## Where things are
 
