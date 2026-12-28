@@ -35,7 +35,7 @@ You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Sk
 
 ## AI disclosure
 
-Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the icon and this page. I decide what goes in and try it on my own server. It has automated tests, but no professional has reviewed its security.
+Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the icon and this page. Codex, by OpenAI, helped plan version 2 and now reviews new changes, but it hasn't reviewed all the code that was already here. I decide what goes in and try it on my own server. It has automated tests, but no professional has reviewed its security.
 
 ## License
 
