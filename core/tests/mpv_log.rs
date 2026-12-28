@@ -2,7 +2,7 @@
 mod common;
 use common::{Fake, TOKEN};
 use serde_json::json;
-use serenity_core::api::{App, Setup};
+use serenity_core::api::{App, Setup, Store};
 use std::fs::read_to_string;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ fn never_holds_the_sign_in() {
     unsafe { std::env::set_var("MPV_HOME", &data) };
 
     let app = App::open(
-        Setup { cache: data.join("cache"), data, mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: Some(ours.clone()), files_only: true, report_every: Duration::from_secs(1) },
+        Setup { cache: data.join("cache"), data, mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: Some(ours.clone()), store: Store::Missing, report_every: Duration::from_secs(1) },
         Arc::new(|_, _| {}),
     );
     app.start_player().unwrap();

@@ -2,7 +2,7 @@
 //! Starts everything, and passes messages between the screens and the core.
 
 use serde_json::{Value, json};
-use serenity_core::api::{App, Setup};
+use serenity_core::api::{App, Setup, Store};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
@@ -130,7 +130,7 @@ fn main() {
         cache,
         data: data.unwrap_or_else(|| folder("XDG_CONFIG_HOME", ".config").join("serenity-rust")),
         mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
-        files_only: std::env::var_os("SERENITY_FILES_ONLY").is_some(),
+        store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
         report_every: Duration::from_secs(10),
     };
     let app = App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) }));

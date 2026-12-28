@@ -35,5 +35,14 @@ Item {
         Btn { width: parent.width; kind: "solid"; text: page.working ? "Signing in…" : "Sign in"; enabled: !page.working; onClicked: page.submit() }
         T { visible: page.problem !== ""; width: parent.width; topPadding: 8; wrapMode: Text.WordWrap; text: page.problem; color: "#ffd27a" }
     }
-    Component.onCompleted: server.forceActiveFocus()
+    function begin() {
+        server.forceActiveFocus()
+        if (server.text === "") app.ask("last-account", {}, answer => {
+            if (!answer.ok || !answer.value || server.text !== "") return
+            server.text = answer.value.server
+            user.text = answer.value.user
+            password.forceActiveFocus()
+        })
+    }
+    onVisibleChanged: if (visible) begin()
 }

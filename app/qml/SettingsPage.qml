@@ -156,7 +156,7 @@ Page {
                 title: "AniList"
                 Option {
                     visible: !page.anilist.name
-                    label: page.anilist.expired ? "AniList signed you out" : "Not connected"
+                    label: page.anilist.expired ? "Connect AniList again" : "Not connected"
                     help: page.anilist.waiting > 0 ? page.anilist.waiting + " waiting for the same account to be connected again." : "Connect to update your list as you watch."
                     Btn { weight: Font.Medium; text: page.approving ? "Open AniList again" : "Connect"; onClicked: { page.approving = true; app.ask("anilist-url", {}, answer => Qt.openUrlExternally(answer.value)) } }
                 }

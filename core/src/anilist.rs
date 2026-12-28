@@ -37,6 +37,8 @@ pub struct State {
     pub name: Option<String>,
     /// AniList ended the sign-in. Things finished meanwhile still wait for this account.
     pub expired: bool,
+    /// The password store never got the code, so it has to be connected again after a restart.
+    pub unstored: bool,
     pub pending: Vec<Pending>,
     /// The last thing that reached the list, for the settings page.
     pub last: Option<String>,
@@ -124,7 +126,13 @@ pub struct AniList {
 
 impl AniList {
     pub fn open(path: PathBuf, vault: Arc<Vault>, ask: Arc<dyn Ask>, ids: LoadIds, tell: Arc<dyn Fn(String) + Send + Sync>) -> (Self, Option<String>) {
-        let (kept, message) = Kept::open(path);
+        let (mut kept, message) = Kept::<State>::open(path);
+        let mut unstored = kept.data.unstored;
+        let code = vault.reopen("anilist", &mut unstored);
+        kept.data.unstored = unstored;
+        // A store that just isn't open yet can still have it, so that isn't the same as never having got it.
+        kept.data.expired |= unstored && code.is_none();
+        let _ = kept.save();
         (Self { state: Mutex::new(kept), vault, ask, ids, tell, syncing: Mutex::new(()) }, message)
     }
 
@@ -136,7 +144,7 @@ impl AniList {
 
     pub fn status(&self) -> Value {
         let kept = lock(&self.state);
-        let State { name, expired, pending, last } = &kept.data;
+        let State { name, expired, pending, last, .. } = &kept.data;
         json!({ "name": name.as_ref().filter(|_| !expired), "expired": expired, "last": last, "waiting": pending.iter().filter(|each| Some(&each.account) == name.as_ref()).count() })
     }
 
@@ -149,10 +157,14 @@ impl AniList {
         let wrong = || Friendly::new("AniList didn’t accept that code. Copy all of it and try again.");
         let answer = self.ask.ask(token, "query { Viewer { name } }", json!({})).map_err(|trouble| if trouble == Trouble::Refused { wrong() } else { Friendly::new("Can’t reach AniList. Try again in a minute.") })?;
         let name = answer["Viewer"]["name"].as_str().ok_or_else(wrong)?.to_string();
-        self.vault.set("anilist", token).map_err(|_| Friendly::new("The code couldn’t be saved on this PC."))?;
+        let stored = self.vault.set("anilist", token);
+        if !stored {
+            (self.tell)("AniList needs connecting again next time you open Serenity. Its code is only saved in KWallet or GNOME Keyring, and neither one answered.".into());
+        }
         self.change(|state| {
             state.name = Some(name.clone());
             state.expired = false;
+            state.unstored = !stored;
         });
         Ok(name)
     }

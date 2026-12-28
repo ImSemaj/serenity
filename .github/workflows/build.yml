@@ -35,7 +35,7 @@ jobs:
       - name: Install it and check that it starts
         env:
           SERENITY_DATA: ${{ runner.temp }}/serenity
-          SERENITY_FILES_ONLY: 1
+          SERENITY_NO_KEYRING: 1
           SERENITY_NO_SOUND: 1
         run: |
           mkdir "$RUNNER_TEMP/home"
