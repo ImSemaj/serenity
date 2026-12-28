@@ -2,6 +2,8 @@
 
 A clean Jellyfin desktop app for Windows and Linux. It plays everything through mpv, so files play as they are and styled anime subtitles look right.
 
+**Version 2 is in the works.** It's a rewrite in Rust that plays video inside Serenity's own window. It isn't finished, so version 1 is still the one to install. You can follow along on the [v2 branch](https://github.com/ImSemaj/serenity/tree/v2).
+
 ## Features
 
 - **Home:** a media bar, Continue watching, Recently added, and a row for each library you choose
@@ -43,7 +45,7 @@ The full license texts come with the app, in `licenses.txt`.
 
 ## AI disclosure
 
-Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the icon and this page. I decide what goes in and try it on my own server. It has automated tests, but no professional has reviewed its security.
+Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the icon and this page. Codex, by OpenAI, helped plan version 2 and now reviews new changes, but it hasn't reviewed all the code that was already here. I decide what goes in and try it on my own server. It has automated tests, but no professional has reviewed its security.
 
 ## Building it yourself
 
