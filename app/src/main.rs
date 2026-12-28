@@ -1,0 +1,141 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+//! Starts everything, and passes messages between the screens and the core.
+
+use serde_json::{Value, json};
+use serenity_core::api::{App, Setup};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::PathBuf;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+unsafe extern "C" {
+    fn ui_run(argc: c_int, argv: *const *const c_char) -> c_int;
+    fn ui_event(name: *const c_char, details: *const c_char);
+    fn ui_reply(id: u64, answer: *const c_char);
+}
+
+static APP: OnceLock<Arc<App>> = OnceLock::new();
+static LINES: OnceLock<[Sender<Job>; 2]> = OnceLock::new();
+type Job = (String, Value, u64);
+
+fn c(text: String) -> CString {
+    CString::new(text.replace('\0', "")).unwrap_or_default()
+}
+
+fn folder(variable: &str, usual: &str) -> PathBuf {
+    let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA") } else { std::env::var_os(variable) };
+    base.filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(usual))
+}
+
+fn answer((method, args, id): Job) {
+    let Some(app) = APP.get() else { return };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.call(&method, &args)));
+    let answer = match result {
+        Ok(Ok(value)) => json!({ "ok": true, "value": value }),
+        Ok(Err(error)) => json!({ "ok": false, "message": error.message, "code": error.code.map(|code| code.name()) }),
+        Err(_) => json!({ "ok": false, "message": "Something went wrong. Try again." }),
+    };
+    unsafe { ui_reply(id, c(answer.to_string()).as_ptr()) }
+}
+
+/// # Safety
+/// Both texts must be valid C strings.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn core_call(method: *const c_char, args: *const c_char, id: u64) {
+    let text = |text| unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned();
+    let job = (text(method), serde_json::from_str(&text(args)).unwrap_or(Value::Null), id);
+    // Some things have to happen in the order they were asked for. The rest shouldn't wait for each other.
+    let line = match job.0.as_str() {
+        "pause" | "hold" | "stop" | "seek" | "volume" | "skip" | "next" | "pick-track" => Some(0),
+        "save-settings" | "save-window" | "change-shelf" | "forget-tracks" => Some(1),
+        _ => None,
+    };
+    match line {
+        Some(line) => {
+            let lines = LINES.get_or_init(|| {
+                [(); 2].map(|()| {
+                    let (jobs, inbox) = channel();
+                    std::thread::spawn(move || inbox.into_iter().for_each(answer));
+                    jobs
+                })
+            });
+            let _ = lines[line].send(job);
+        }
+        None => drop(std::thread::spawn(move || answer(job))),
+    }
+}
+
+/// Starts mpv and gives its handle to the part that draws. Null when it can't start.
+#[unsafe(no_mangle)]
+extern "C" fn core_start_player() -> *mut c_void {
+    let Some(app) = APP.get() else { return std::ptr::null_mut() };
+    if let Err(problem) = app.start_player() {
+        eprintln!("mpv: {problem}");
+        return std::ptr::null_mut();
+    }
+    app.playback().map_or(std::ptr::null_mut(), |player| player.mpv.handle().cast())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn core_surface_ready() {
+    if let Some(player) = APP.get().and_then(|app| app.playback()) {
+        player.surface_ready();
+    }
+}
+
+/// # Safety
+/// `name` must be a valid C string, and what comes back goes to `core_free`.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn core_picture(name: *const c_char, width: u32, length: *mut usize) -> *mut u8 {
+    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+    match APP.get().and_then(|app| app.picture(&name, width)) {
+        Some(bytes) => {
+            let bytes = bytes.into_boxed_slice();
+            unsafe { *length = bytes.len() };
+            Box::into_raw(bytes).cast()
+        }
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// Only for what `core_picture` gave.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn core_free(data: *mut u8, length: usize) {
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, length)) });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn core_close() {
+    if let Some(app) = APP.get() {
+        app.close();
+    }
+}
+
+fn main() {
+    // Pictures load on many threads, and by default each would hold on to memory it's done with.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        unsafe extern "C" {
+            fn mallopt(parameter: c_int, value: c_int) -> c_int;
+        }
+        mallopt(-8, 2); // M_ARENA_MAX
+    }
+    // Its own folders, so the Electron version's settings are never touched.
+    let data = std::env::var_os("SERENITY_DATA").map(PathBuf::from);
+    let setup = Setup {
+        cache: data.as_ref().map_or_else(|| folder("XDG_CACHE_HOME", ".cache").join("serenity-rust"), |data| data.join("cache")),
+        data: data.unwrap_or_else(|| folder("XDG_CONFIG_HOME", ".config").join("serenity-rust")),
+        mpv_options: [("SERENITY_NO_SOUND", ("ao", "null")), ("SERENITY_MPV_LOG", ("log-file", "/tmp/serenity-mpv.log"))].into_iter().filter(|(name, _)| std::env::var_os(name).is_some()).map(|(_, option)| option).collect(),
+        files_only: std::env::var_os("SERENITY_FILES_ONLY").is_some(),
+        report_every: Duration::from_secs(10),
+    };
+    let app = App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) }));
+    let _ = APP.set(app);
+    let args: Vec<CString> = std::env::args().map(c).collect();
+    let list: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
+    let code = unsafe { ui_run(list.len() as c_int, list.as_ptr()) };
+    // The core's threads don't need to be waited for: closing already saved everything.
+    std::process::exit(code);
+}

@@ -1,0 +1,262 @@
+#include "ui.h"
+#include <QClipboard>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QImage>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QOpenGLFramebufferObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickOpenGLUtils>
+#include <QQuickWindow>
+#include <QScreen>
+#include <QUrlQuery>
+#include <clocale>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusReply>
+#endif
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+extern "C" {
+void core_call(const char *method, const char *args, quint64 id);
+void *core_start_player();
+void core_surface_ready();
+unsigned char *core_picture(const char *name, unsigned width, size_t *length);
+void core_free(unsigned char *data, size_t length);
+void core_close();
+}
+
+static Core *core = nullptr;
+static mpv_handle *player = nullptr;
+
+// Both of these are called from the core's own threads.
+extern "C" void ui_event(const char *name, const char *details) {
+    if (core) QMetaObject::invokeMethod(core, "heard", Qt::QueuedConnection, Q_ARG(QString, QString::fromUtf8(name)), Q_ARG(QString, QString::fromUtf8(details)));
+}
+extern "C" void ui_reply(quint64 id, const char *answer) {
+    if (core) QMetaObject::invokeMethod(core, "reply", Qt::QueuedConnection, Q_ARG(quint64, id), Q_ARG(QString, QString::fromUtf8(answer)));
+}
+
+Core::Core(QObject *parent) : QObject(parent) {}
+
+void Core::ask(const QString &method, const QString &args, const QJSValue &answer) {
+    const quint64 id = next++;
+    if (answer.isCallable()) waiting.insert(id, answer);
+    core_call(method.toUtf8().constData(), args.toUtf8().constData(), id);
+}
+
+void Core::reply(quint64 id, const QString &answer) {
+    QJSValue callback = waiting.take(id);
+    if (!callback.isCallable()) return;
+    const QJSValue result = callback.call({QJSValue(answer)});
+    if (result.isError()) qWarning().noquote() << "Screen:" << result.toString() << result.property("stack").toString();
+}
+
+void Core::copy(const QString &text) {
+    QGuiApplication::clipboard()->setText(text);
+}
+
+void Core::keepAwake(bool wanted) {
+    if (awake == wanted) return;
+    awake = wanted;
+#if defined(Q_OS_LINUX)
+    const auto call = [&](const char *method, const QVariantList &args) {
+        auto message = QDBusMessage::createMethodCall("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", method);
+        message.setArguments(args);
+        return message;
+    };
+    if (wanted) {
+        const QDBusReply<uint> reply = QDBusConnection::sessionBus().call(call("Inhibit", {"Serenity", "Playing a video"}), QDBus::Block, 500);
+        cookie = reply.isValid() ? reply.value() : 0;
+    } else if (cookie) {
+        QDBusConnection::sessionBus().send(call("UnInhibit", {cookie}));
+        cookie = 0;
+    }
+#elif defined(Q_OS_WIN)
+    SetThreadExecutionState(wanted ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+#endif
+}
+
+void Core::setFullscreen(QWindow *window, bool on) {
+    window->setWindowStates(window->windowStates().setFlag(Qt::WindowMinimized, false).setFlag(Qt::WindowFullScreen, on));
+}
+
+void Core::setMaximized(QWindow *window, bool on) {
+    window->setWindowStates(on ? Qt::WindowMaximized : Qt::WindowNoState);
+}
+
+void Core::setGraphics(const QString &name) {
+    card = name;
+    emit graphicsChanged();
+}
+
+QString Core::desktop() const {
+    const QString name = qEnvironmentVariable("XDG_CURRENT_DESKTOP"), version = qEnvironmentVariable("KDE_SESSION_VERSION");
+    QStringList parts{name + (name == "KDE" && !version.isEmpty() ? " Plasma " + version : QString()), QGuiApplication::platformName(), QStringLiteral("Qt ") + qVersion()};
+    parts.removeAll(QString());
+    return parts.join(", ");
+}
+
+double Core::refreshRate(QWindow *window) const {
+    return window->screen() ? window->screen()->refreshRate() : 0;
+}
+
+void Core::watch(QWindow *window) {
+    window->installEventFilter(this);
+}
+
+bool Core::eventFilter(QObject *object, QEvent *event) {
+    if (event->type() == QEvent::Wheel) {
+        const auto *wheel = static_cast<QWheelEvent *>(event);
+        touchpad = wheel->phase() != Qt::NoScrollPhase && !wheel->pixelDelta().isNull();
+    }
+    return QObject::eventFilter(object, event);
+}
+
+void Core::quit() {
+    QCoreApplication::quit();
+}
+
+namespace {
+
+class Drawing : public QQuickFramebufferObject::Renderer {
+public:
+    explicit Drawing(Video *item) : item(item) {}
+    ~Drawing() override {
+        if (context) mpv_render_context_free(context);
+    }
+
+    QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override {
+        if (!context && player) {
+            mpv_opengl_init_params gl{[](void *, const char *name) { return reinterpret_cast<void *>(QOpenGLContext::currentContext()->getProcAddress(name)); }, nullptr};
+            const auto *card = reinterpret_cast<const char *>(QOpenGLContext::currentContext()->functions()->glGetString(GL_RENDERER));
+            QMetaObject::invokeMethod(core, "setGraphics", Qt::QueuedConnection, Q_ARG(QString, QString::fromLatin1(card)));
+            void *wayland = nullptr;
+#if defined(Q_OS_LINUX) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0) && QT_CONFIG(wayland)
+            // Lets Intel and AMD cards hand decoded frames straight to the screen.
+            if (auto *native = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>()) wayland = native->display();
+#endif
+            mpv_render_param params[] = {
+                {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+                {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl},
+                {wayland ? MPV_RENDER_PARAM_WL_DISPLAY : MPV_RENDER_PARAM_INVALID, wayland},
+                {MPV_RENDER_PARAM_INVALID, nullptr},
+            };
+            const int error = mpv_render_context_create(&context, player, params);
+            if (error < 0) {
+                qWarning("mpv can’t draw here: %s", mpv_error_string(error));
+                context = nullptr;
+            } else {
+                mpv_render_context_set_update_callback(context, [](void *item) { QMetaObject::invokeMethod(static_cast<Video *>(item), "update", Qt::QueuedConnection); }, item);
+                QObject::connect(item->window(), &QQuickWindow::frameSwapped, item, [this] { if (context) mpv_render_context_report_swap(context); }, Qt::DirectConnection);
+                core_surface_ready();
+            }
+        }
+        return Renderer::createFramebufferObject(size);
+    }
+
+    void render() override {
+        if (!context) return;
+        QOpenGLFramebufferObject *surface = framebufferObject();
+        mpv_opengl_fbo target{static_cast<int>(surface->handle()), surface->width(), surface->height(), 0};
+        int flip = 0;
+        // Qt decides when frames are shown, so mpv shouldn't hold up the screens.
+        int block = 0;
+        mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &target}, {MPV_RENDER_PARAM_FLIP_Y, &flip}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+        QQuickOpenGLUtils::resetOpenGLState();
+        mpv_render_context_render(context, params);
+        QQuickOpenGLUtils::resetOpenGLState();
+    }
+
+private:
+    Video *item;
+    mpv_render_context *context = nullptr;
+};
+
+class Picture : public QQuickImageResponse, public QRunnable {
+public:
+    explicit Picture(QString id) : id(std::move(id)) { setAutoDelete(false); }
+
+    void run() override {
+        if (!cancelled) {
+            const qsizetype mark = id.indexOf('?');
+            const unsigned width = QUrlQuery(id.mid(mark + 1)).queryItemValue("w").toUInt();
+            size_t length = 0;
+            if (unsigned char *data = core_picture(id.left(mark).toUtf8().constData(), mark < 0 ? 0 : width, &length)) {
+                image.loadFromData(data, static_cast<int>(length));
+                core_free(data, length);
+            }
+        }
+        emit finished();
+    }
+    void cancel() override { cancelled = true; }
+    QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(image); }
+    QString errorString() const override { return image.isNull() ? QStringLiteral("no picture") : QString(); }
+
+private:
+    QString id;
+    QImage image;
+    std::atomic_bool cancelled = false;
+};
+
+} // namespace
+
+Video::Video(QQuickItem *parent) : QQuickFramebufferObject(parent) {}
+QQuickFramebufferObject::Renderer *Video::createRenderer() const {
+    return new Drawing(const_cast<Video *>(this));
+}
+
+Art::Art() {
+    pool.setMaxThreadCount(8);
+}
+QQuickImageResponse *Art::requestImageResponse(const QString &id, const QSize &) {
+    auto *picture = new Picture(id);
+    pool.start(picture);
+    return picture;
+}
+
+static void includeResources() {
+    Q_INIT_RESOURCE(all);
+}
+
+extern "C" int ui_run(int argc, const char *const *argv) {
+    includeResources();
+    // Once a picture is on the graphics card, there's no use for a second copy in memory.
+    qputenv("QSG_TRANSIENT_IMAGES", "1");
+    // mpv draws with OpenGL, so the rest of the window has to as well.
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QGuiApplication app(argc, const_cast<char **>(argv));
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs this, and Qt just changed it.
+    app.setApplicationName("Serenity");
+    app.setDesktopFileName("serenity-rust");
+    app.setWindowIcon(QIcon(":/assets/icon.png"));
+    for (const char *weight : {"Regular", "Medium", "SemiBold"}) QFontDatabase::addApplicationFont(QStringLiteral(":/assets/fonts/AlbertSans-%1.ttf").arg(weight));
+    QFont font("Albert Sans");
+    font.setPixelSize(16);
+    font.setHintingPreference(QFont::PreferNoHinting);
+    app.setFont(font);
+
+    core = new Core; // Never deleted: the core’s threads can still be talking to it while everything closes.
+    player = static_cast<mpv_handle *>(core_start_player());
+    qmlRegisterSingletonInstance("Serenity", 1, 0, "Core", core);
+    qmlRegisterType<Video>("Serenity", 1, 0, "Video");
+
+    int code = 1;
+    {
+        QQmlApplicationEngine engine;
+        engine.addImageProvider("art", new Art);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+        if (!engine.rootObjects().isEmpty()) code = app.exec();
+        core_close();
+        // The window goes before mpv does, because it holds what mpv draws on.
+    }
+    return code;
+}
