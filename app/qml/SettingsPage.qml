@@ -189,6 +189,33 @@ Page {
         id: program
         Column {
             Group {
+                id: updates
+                readonly property var now: app.updates || ({})
+                readonly property bool busy: now.state === "checking" || now.state === "installing"
+                title: "Updates"
+                Option {
+                    label: "Serenity " + (page.about.version || "")
+                    help: !updates.now.supported ? "This copy can’t update itself. The one install.sh adds to your app menu can." : ({
+                        idle: "Not checked yet.",
+                        checking: "Checking…",
+                        current: "You have the newest version.",
+                        available: "Version " + updates.now.version + " is out.",
+                        installing: "Installing version " + updates.now.version + "…",
+                        installed: "Version " + updates.now.version + " is installed. It opens the next time you start Serenity.",
+                        failed: updates.now.problem || ""
+                    })[updates.now.state]
+                    Btn { visible: updates.now.state === "installed"; kind: "solid"; text: "Restart now"; onClicked: app.restart() }
+                    Btn { visible: updates.now.state === "available"; kind: "solid"; text: "Install"; onClicked: app.ask("check-updates", { install: true }) }
+                    Btn { visible: !!updates.now.supported && updates.now.state !== "installed" && updates.now.state !== "available"; enabled: !updates.busy; weight: Font.Medium; text: "Check now"; onClicked: app.ask("check-updates", {}) }
+                }
+                Option {
+                    visible: !!updates.now.supported
+                    label: "Install updates automatically"
+                    help: "They install while Serenity is open, and never interrupt what you’re watching."
+                    Flip { label: "Install updates automatically"; on: app.settings.updates; onFlipped: updates => { app.changeSettings({ updates }); if (updates && app.updates.state === "available") app.ask("check-updates", { install: true }) } }
+                }
+            }
+            Group {
                 title: "Shortcuts"
                 Repeater {
                     model: [["Search", "Ctrl F"], ["Settings", "Ctrl ,"], ["Fullscreen", "F11"], ["Go back", "Esc"], ["Play or pause", "Space"], ["Back or forward 10 seconds", "← →"], ["Volume", "↑ ↓"], ["Mute", "M"], ["Next episode", "N"], ["Skip intro", "Enter"], ["Playback details", "I"]]
@@ -210,7 +237,7 @@ Page {
             }
             Group {
                 title: "About"
-                Option { label: "Serenity " + (page.about.version || ""); help: page.about.mpv ? "Playing with " + page.about.mpv + "." : "mpv couldn’t start." }
+                Option { label: page.about.mpv || "mpv couldn’t start"; help: page.about.mpv ? "Plays everything in Serenity." : "Check that mpv is installed." }
                 Option { label: "Saved artwork"; help: "Pictures are kept on this PC so pages open faster."; Btn { weight: Font.Medium; text: "Clear"; onClicked: app.ask("clear-art", {}, () => app.say({ text: "Saved artwork is cleared." })) } }
             }
         }

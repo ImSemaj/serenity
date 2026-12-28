@@ -1,6 +1,8 @@
 name: Build
 
 on:
+  push:
+    branches: [v2]
   pull_request:
   workflow_dispatch:
 
@@ -9,7 +11,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # Never halfway through putting out a version.
 
 jobs:
   linux:
@@ -52,3 +54,28 @@ jobs:
           archive: false # A zip would drop what makes install.sh runnable.
           retention-days: 14
           if-no-files-found: error
+
+  # A merge that raises the version in Cargo.toml puts that version out.
+  release:
+    needs: linux
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: serenity-rust.tar.gz
+      - run: |
+          tar -tzf serenity-rust.tar.gz serenity-rust/install.sh serenity-rust/bin/serenity # What an update needs is in there.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is already out."
+            exit 0
+          fi
+          # Always a pre-release: version 1 looks for updates in the same place, and skips those.
+          gh release create "v$version" serenity-rust.tar.gz --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes

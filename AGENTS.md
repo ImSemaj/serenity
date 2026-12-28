@@ -13,7 +13,7 @@ A Jellyfin desktop app that plays everything through mpv. This is version 2, for
 
 - Run `cargo test`, which plays a short video through the real mpv, and `cargo clippy --all-targets`, which shouldn't warn about anything new.
 - Run `cargo build --release` after a change to `app`. Mistakes in QML only show once the app opens, so open it too: `./target/release/serenity`.
-- GitHub runs the tests and builds the app on every pull request.
+- GitHub runs the tests and builds the app on every pull request. A merge that raises `version` in `Cargo.toml` also publishes it to everyone, so only raise it when that's the point.
 - A bug fix comes with a test that fails without it. `core/tests/common/mod.rs` stands in for a server, and `core/tests/reliability.rs` is where most of them go.
 - Update `README.md` or `DEVELOPMENT.md` when something they describe changes.
 
@@ -50,6 +50,11 @@ Don't suggest or build these: light mode, HDR, transcoding, offline downloads, L
 - Sign in with the `Authorization` header only. Jellyfin 12 turned off the older ways.
 - AniList skips anything it can't match with confidence. Marking the wrong show is worse than marking none.
 - Styled (ASS) subtitles are kept as they are and picked before plain ones in the same language.
+
+### Updates
+
+- An update only replaces the installed copy after its checksum matches and it has run once with `--version`. Anything that fails leaves the old copy working.
+- Version 2 is only published as a pre-release, because version 1 would otherwise see it as its own update.
 
 ### Licenses
 

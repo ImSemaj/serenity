@@ -2,7 +2,7 @@
 //! Starts everything, and passes messages between the screens and the core.
 
 use serde_json::{Value, json};
-use serenity_core::api::{App, Setup, Store};
+use serenity_core::api::{App, Setup, Source, Store};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
@@ -114,6 +114,11 @@ extern "C" fn core_close() {
 }
 
 fn main() {
+    // An update checks this before it's put in place.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("Serenity {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     // Pictures load on many threads, and by default each would hold on to memory it's done with.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
@@ -132,12 +137,19 @@ fn main() {
         mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
         store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
         report_every: Duration::from_secs(10),
+        // Asked now, because Linux gives another answer once an update has replaced the file.
+        updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home }),
     };
     let app = App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) }));
     let _ = APP.set(app);
     let args: Vec<CString> = std::env::args().map(c).collect();
     let list: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
     let code = unsafe { ui_run(list.len() as c_int, list.as_ptr()) };
+    #[cfg(unix)]
+    if let Some(program) = APP.get().and_then(|app| app.opens_next()) {
+        // Only comes back when it didn't work.
+        let _ = std::os::unix::process::CommandExt::exec(&mut std::process::Command::new(program));
+    }
     // The core's threads don't need to be waited for: closing already saved everything.
     std::process::exit(code);
 }

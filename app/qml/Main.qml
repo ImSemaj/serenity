@@ -70,6 +70,10 @@ Window {
         ask("shade", { image }, answer => { if (answer.ok && answer.value && app.shaded === image && app.settings.background === "artwork") Theme.ground = answer.value })
     }
 
+    property var updates: null
+    function loadUpdates() { ask("updates", {}, answer => { if (answer.ok) app.updates = answer.value }) }
+    function restart() { ask("restart", {}, () => app.close()) }
+
     /* The report on screen: "failed" or "last", once it has loaded. */
     property var report: null
     function showReport(which) { ask("diagnostics", {}, answer => { if (!answer.ok) fail(answer); else if (answer.value[which]) report = answer.value[which] }) }
@@ -162,6 +166,7 @@ Window {
                 else if (details.place === "late" && app.notice && app.notice.waiting) app.say({ text: "Your place reached Jellyfin." })
                 else if (details.place === "nowhere") app.say({ stay: true, waiting: true, text: "Your place isn’t saved yet: " + place + " in " + details.title + ". Serenity keeps trying while it’s open.", button: "Try now", act: () => app.refresh(), second: "Copy time", secondAct: () => Core.copy(place) })
             } else if (name === "changed") app.refresh()
+            else if (name === "updates") app.loadUpdates()
             else if (name === "warning") app.say({ text: details.message })
         }
     }
@@ -178,6 +183,7 @@ Window {
             app.account = answer.value
             app.loadSettings(() => { app.ready = true; if (app.account) app.go({ at: "home" }) })
         })
+        loadUpdates()
         ask("problems", {}, answer => { if (answer.ok && answer.value.length) app.say({ text: answer.value.join(" "), stay: true, button: "OK", act: () => {} }) })
     }
     property bool placed: false
