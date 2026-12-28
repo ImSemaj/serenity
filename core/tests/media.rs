@@ -8,7 +8,10 @@ use dbus::blocking::{Connection, Proxy};
 use dbus::{Message, Path};
 use serde_json::{Value, json};
 use serenity_core::api::{App, Setup, Store};
+use serenity_core::media::{Media, Now};
+use serenity_core::types::Title;
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -132,4 +135,18 @@ fn the_desktop_sees_and_controls_what_plays() {
     assert_eq!(until("the press", || heard("press"))["what"], "stop");
     app.call("stop", &json!({})).unwrap();
     until("the player to go", || (!there()).then_some(()));
+
+    // A picture that takes too long is for a title that's already gone, and leaves the new one's alone.
+    let slow = |title: &Title| {
+        std::thread::sleep(Duration::from_millis(if title.id == "first" { 600 } else { 0 }));
+        Some(PathBuf::from(format!("/{}", title.id)))
+    };
+    let media = Media::new(Arc::new(|_| {}), Arc::new(slow), 100.0);
+    for id in ["first", "second"] {
+        media.update(Some(Now { item: Title { id: id.into(), ..Title::default() }, position_ms: 0, duration_ms: 30_000, paused: false, has_next: false }));
+    }
+    let picture = || serenity.get::<PropMap>(PLAYER, "Metadata").ok().and_then(|all| prop_cast::<String>(&all, "mpris:artUrl").cloned());
+    until("the second picture", || (picture().as_deref() == Some("file:///second")).then_some(()));
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(picture().as_deref(), Some("file:///second"));
 }
