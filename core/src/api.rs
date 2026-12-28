@@ -279,7 +279,7 @@ impl App {
                         return;
                     }
                     if let Err(error) = app.play(&next, false, Picks::default(), Some(ask)) {
-                        app.on_notice(Notice::Show("ended", json!({ "following": false, "problem": error.message, "retry": next })));
+                        (app.emit)("ended", json!({ "following": false, "problem": error.message, "retry": next }));
                     }
                 });
             }
@@ -398,17 +398,26 @@ impl App {
         }
         // Whatever was playing goes first, so playing the same title again carries on from where it really was.
         player.make_way();
+        let started = self.start(player, &jellyfin, title, from_start, picks, ask);
+        if !matches!(started, Ok(true)) {
+            self.nothing_plays(); // The last one is gone, and this one never came.
+        }
+        started.map(drop)
+    }
+
+    /// Gives back whether it's playing. It isn't when something else was chosen in the meantime.
+    fn start(&self, player: &Playback, jellyfin: &Arc<Jellyfin>, title: &Title, from_start: bool, picks: Picks, ask: u64) -> Result<bool> {
         self.reporter.settle(Duration::from_secs(3));
         let (position, info, library) = std::thread::scope(|scope| {
             let info = scope.spawn(|| jellyfin.play_info(&title.id));
             let library = scope.spawn(|| jellyfin.library_of(title).ok().flatten());
-            let position = if from_start { 0 } else { self.position(&jellyfin, title) };
+            let position = if from_start { 0 } else { self.position(jellyfin, title) };
             (position, info.join(), library.join().unwrap_or_default())
         });
         let info = info.unwrap_or_else(|_| Err(Friendly::new("Something went wrong. Try again.")))?;
         let settings = self.settings();
         let languages = settings.library(library.as_ref()).languages;
-        let mut remembered = self.tracks_of(&jellyfin, title).unwrap_or_default();
+        let mut remembered = self.tracks_of(jellyfin, title).unwrap_or_default();
         let chosen = choose(&info.tracks, &languages, Some(&remembered), &picks);
         if let Some(show) = title.show_id.as_ref().filter(|_| title.kind == Kind::Episode && picks != Picks::default()) {
             // Playing something with tracks picked on its page makes them stick.
@@ -420,14 +429,14 @@ impl App {
             }
             self.keep_tracks(show, remembered.clone());
         }
-        let person = Self::person(&jellyfin);
-        if self.shelf(&jellyfin).hidden.contains_key(title.group()) {
+        let person = Self::person(jellyfin);
+        if self.shelf(jellyfin).hidden.contains_key(title.group()) {
             self.change(|saved| saved.shelves.entry(person).or_default().hidden.remove(title.group()));
         }
         if !player.is_latest(ask) {
-            return Ok(());
+            return Ok(false);
         }
-        player.play(Start { title: title.clone(), info, chosen, languages, remembered, jellyfin, start_ms: position, subtitle_scale: settings.subtitle_scale() })
+        player.play(Start { title: title.clone(), info, chosen, languages, remembered, jellyfin: jellyfin.clone(), start_ms: position, subtitle_scale: settings.subtitle_scale() }).map(|()| true)
     }
 
     /// Saves your place before Serenity goes.
@@ -631,6 +640,7 @@ impl App {
             }
             "stop" => {
                 self.player()?.stop();
+                self.nothing_plays(); // Between two episodes there's nothing to stop, but the last one still shows.
                 Ok(Value::Null)
             }
             "next" => {
