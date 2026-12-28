@@ -4,12 +4,16 @@ import "words.js" as Words
 /* Can't decide? Something to watch, in the time there is. */
 Item {
     id: pick
-    readonly property bool filled: choice !== null || minutes > 0
+    readonly property bool filled: choice !== null || minutes > 0 || among !== "anything"
     property real above: Theme.fluid(32, 0.026 * Theme.width, 84)
     property var suggestions: []
     property int minutes: 0
+    /* "anything", "again", or a collection's ID. */
+    property string among: "anything"
+    property var collections: []
     property int at: 0
     property bool looking: false
+    property int round: 0
     property real now: Date.now()
     readonly property var choice: suggestions.length ? suggestions[at % suggestions.length] : null
     readonly property var title: choice ? choice.title : null
@@ -17,15 +21,15 @@ Item {
 
     function look() {
         looking = true
-        const wanted = minutes
-        app.ask("suggest", { minutes }, answer => {
-            if (wanted !== pick.minutes) return
+        const mine = ++round
+        app.ask("suggest", { minutes, among: among === "anything" || among === "again" ? among : { collection: among } }, answer => {
+            if (mine !== pick.round) return
             pick.looking = false
             pick.at = 0
             if (answer.ok) pick.suggestions = answer.value
         })
     }
-    Component.onCompleted: look()
+    Component.onCompleted: { look(); app.ask("all-collections", {}, answer => { if (answer.ok) pick.collections = answer.value }) }
     Connections { target: app; function onSourcesChanged() { pick.look() } }
     Timer { interval: 30000; running: pick.visible; repeat: true; onTriggered: pick.now = Date.now() }
 
@@ -62,13 +66,24 @@ Item {
                     Btn { required property var modelData; kind: pick.minutes === modelData.minutes ? "solid" : "soft"; weight: Font.Medium; text: modelData.text; onClicked: { own.text = ""; pick.minutes = modelData.minutes; pick.look() } }
                 }
                 Field { id: own; width: 128; implicitHeight: 44; corner: 22; placeholderText: "Minutes"; validator: IntValidator { bottom: 1; top: 999 } onAccepted: { pick.minutes = Number(text); pick.look() } Accessible.name: "Minutes you have" }
+                Drop {
+                    label: "What to choose from"
+                    radius: 22
+                    value: pick.among
+                    options: [{ value: "anything", text: "Anything" }, { value: "again", text: "Seen, but not lately" }].concat(pick.collections.map(each => ({ value: each.id, text: each.name })))
+                    onChosen: among => { pick.among = among; pick.look() }
+                }
             }
-            T { width: parent.width; text: pick.title ? (pick.title.kind === "Episode" ? pick.title.show : pick.title.name) : pick.looking ? "Looking…" : "Nothing fits in " + Words.minutes(pick.minutes * 60000) + "."; font.pixelSize: Theme.fluid(28, 0.02 * Theme.width, 68); font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2 }
+            T { width: parent.width; text: pick.title ? (pick.title.kind === "Episode" ? pick.title.show : pick.title.name) : pick.looking ? "Looking…" : pick.minutes > 0 ? "Nothing fits in " + Words.minutes(pick.minutes * 60000) + "." : pick.among === "again" ? "Nothing you finished over six months ago." : "Nothing in this collection."; font.pixelSize: Theme.fluid(28, 0.02 * Theme.width, 68); font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2 }
             T {
-                visible: pick.choice !== null && pick.choice.leftMs > 0
+                visible: text !== ""
                 color: Qt.rgba(1, 1, 1, 0.9)
                 font.weight: Font.Medium
-                text: pick.choice ? Words.join([pick.title.kind === "Episode" && Words.place(pick.title), pick.choice.why === "started" ? Words.minutes(pick.choice.leftMs) + " left" : Words.minutes(pick.choice.leftMs), "ends at " + Words.timeOfDay(pick.now + pick.choice.leftMs)]) : ""
+                text: {
+                    if (!pick.choice) return ""
+                    const left = pick.choice.leftMs, length = left > 0 && Words.minutes(left)
+                    return Words.join([pick.title.kind === "Episode" && Words.place(pick.title), length && (pick.choice.why === "started" ? length + " left" : length), length && "ends at " + Words.timeOfDay(pick.now + left), pick.choice.why === "again" && pick.title.lastPlayed > 0 && "last watched in " + Words.month(pick.title.lastPlayed)])
+                }
             }
             T { visible: pick.title !== null && text !== ""; width: Math.min(parent.width, 34 * Theme.base); text: pick.title ? pick.title.overview : ""; wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 1.25 }
             Row {

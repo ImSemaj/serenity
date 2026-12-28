@@ -576,6 +576,41 @@ fn suggests_only_what_fits() {
     assert_eq!(desk.call("suggest", json!({ "minutes": 30 })), json!([]));
 }
 
+#[test]
+fn suggests_from_a_collection_or_from_what_you_saw_long_ago() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::signed_in(&data, &server);
+    server.state().pictures = true;
+    let suggest = |minutes: i64, among: Value| {
+        let mut found: Vec<(String, String)> = desk.call("suggest", json!({ "minutes": minutes, "among": among })).as_array().unwrap().iter().map(|each| (each["title"]["id"].as_str().unwrap().into(), each["why"].as_str().unwrap().into())).collect();
+        found.sort();
+        found
+    };
+    let titles = |all: &[(&str, &str)]| all.iter().map(|(id, why)| (id.to_string(), why.to_string())).collect::<Vec<_>>();
+    let watched = |id: &str, days: i64| {
+        server.state().user.insert(id.into(), (0, true, now_ms() - days * 24 * 60 * MIN));
+    };
+
+    assert_eq!(desk.call("all-collections", json!({})), json!([{ "id": "set", "name": "Harrow Collection" }]));
+    let set = json!({ "collection": "set" });
+    assert_eq!(suggest(0, set.clone()), titles(&[("film", "new"), ("other", "new")]));
+    server.state().user.insert("other".into(), (10_000, false, now_ms()));
+    watched("film", 10);
+    assert_eq!(suggest(0, set.clone()), titles(&[("other", "started")]));
+    // All of it seen, so then it's about seeing it again.
+    watched("other", 10);
+    assert_eq!(suggest(1, set), titles(&[("film", "again"), ("other", "again")]));
+
+    assert!(suggest(0, json!("again")).is_empty());
+    watched("film", 400);
+    server.state().user.insert("show".into(), (0, true, 0)); // Jellyfin has no date for a whole show.
+    watched("ep1", 400);
+    assert_eq!(suggest(0, json!("again")), titles(&[("film", "again"), ("show", "again")]));
+    assert_eq!(suggest(30, json!("again")), titles(&[("film", "again")]));
+    watched("ep3", 5);
+    assert_eq!(suggest(0, json!("again")), titles(&[("film", "again")]));
+}
+
 // Sign-ins are encrypted by the system, or not saved at all.
 
 fn sign_in(desk: &Desk, server: &Fake, user: &str) {
