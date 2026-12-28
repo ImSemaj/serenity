@@ -47,7 +47,16 @@ Window {
     }
 
     // Settings
-    function loadSettings(then) { const edit = changes; ask("settings", { again: true }, answer => { if (answer.ok && edit === app.changes) app.settings = answer.value; if (then) then() }) }
+    function loadSettings(then) { const edit = changes; ask("settings", {}, answer => { if (answer.ok && edit === app.changes) app.settings = answer.value; if (then) then(); if (app.account) app.checkLibraries() }) }
+    /* The page opens with the libraries from last time. New, renamed and removed ones follow once the server answers. */
+    function checkLibraries() {
+        const edit = changes
+        ask("settings", { again: true }, answer => {
+            if (!answer.ok || edit !== app.changes || Words.same(app.settings, answer.value)) return
+            app.settings = answer.value
+            app.sourcesChanged()
+        })
+    }
     function changeSettings(change) {
         const next = Object.assign({}, settings, change), used = all => JSON.stringify(all.libraries.filter(each => each.used).map(each => each.id).sort())
         const other = next.source !== settings.source || used(next) !== used(settings)
@@ -184,6 +193,7 @@ Window {
             if (!place || place.maximized !== false) app.showMaximized(); else app.showNormal()
             Core.watch(app)
             app.placed = true
+            app.ask("opened", { what: "window" })
         })
         ask("account", {}, answer => {
             app.account = answer.value

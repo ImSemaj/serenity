@@ -611,6 +611,25 @@ fn suggests_from_a_collection_or_from_what_you_saw_long_ago() {
     assert_eq!(suggest(0, json!("again")), titles(&[("film", "again")]));
 }
 
+#[test]
+fn opens_with_the_libraries_from_last_time() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::signed_in(&data, &server);
+    let names = |desk: &Desk, again: bool| desk.call("settings", json!({ "again": again }))["libraries"].as_array().unwrap().iter().map(|library| library["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&desk, true), ["Movies", "Anime"]);
+    drop(desk);
+    server.state().requests.clear();
+    server.state().down = true;
+    let desk = Desk::open(&data);
+    assert_eq!(names(&desk, false), ["Movies", "Anime"]);
+    assert!(server.state().requests.iter().all(|url| !url.contains("UserViews")), "it asked the server first");
+    // Asking a server that's down doesn't take them away.
+    assert_eq!(names(&desk, true), ["Movies", "Anime"]);
+    // They belong to whoever was signed in.
+    desk.call("sign-out", json!({}));
+    assert!(names(&desk, true).is_empty());
+}
+
 // Sign-ins are encrypted by the system, or not saved at all.
 
 fn sign_in(desk: &Desk, server: &Fake, user: &str) {
