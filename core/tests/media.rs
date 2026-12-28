@@ -9,7 +9,7 @@ use dbus::{Message, Path};
 use serde_json::{Value, json};
 use serenity_core::api::{App, Setup, Store};
 use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,11 +27,20 @@ fn until<T>(what: &str, check: impl Fn() -> Option<T>) -> T {
     }
 }
 
+/// Goes away with the test, also when that fails.
+struct Bus(Child);
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
 fn the_desktop_sees_and_controls_what_plays() {
-    let mut bus = Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address=1"]).stdout(Stdio::piped()).spawn().expect("dbus-daemon");
+    let mut bus = Bus(Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address=1"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("dbus-daemon"));
     let mut address = String::new();
-    BufReader::new(bus.stdout.take().unwrap()).read_line(&mut address).unwrap();
+    BufReader::new(bus.0.stdout.take().unwrap()).read_line(&mut address).unwrap();
     // Safe because nothing else is running in this process yet.
     unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim()) };
 
@@ -108,10 +117,19 @@ fn the_desktop_sees_and_controls_what_plays() {
     press("Next").unwrap();
     until("the second episode", || (title().as_deref() == Some("S1 E2: Part 2")).then_some(()));
     assert_eq!(server.stops()[0].0, "ep1");
+
+    // Another title that won't open. The last one has already made way for it, so nothing plays.
+    let film = json!({ "title": { "id": "film", "name": "Harrow Pass", "kind": "Movie", "runtimeMs": 30_000 } });
+    server.state().down = true;
+    assert!(app.call("play", &film).is_err());
+    until("the player to go after a failure", || (!there()).then_some(()));
+    server.state().down = false;
+    app.call("play", &film).unwrap();
+    until("the film", || (there() && title().as_deref() == Some("Harrow Pass")).then_some(()));
+
     // The window closes the player, and that ends it.
     press("Stop").unwrap();
     assert_eq!(until("the press", || heard("press"))["what"], "stop");
     app.call("stop", &json!({})).unwrap();
     until("the player to go", || (!there()).then_some(()));
-    let _ = bus.kill();
 }
