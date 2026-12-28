@@ -1,0 +1,54 @@
+name: Build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    # Not the newest Ubuntu on purpose: an app built with older Qt runs with newer Qt, but not the other way around.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          sudo apt-get update -q && sudo apt-get install -y -q
+          pkg-config libdbus-1-dev libmpv-dev qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools
+          qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript xvfb
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Pack it
+        run: |
+          mkdir -p serenity-rust/bin serenity-rust/app/assets
+          cp install.sh LICENSE serenity-rust/
+          cp app/assets/icon.png serenity-rust/app/assets/
+          cp app/assets/fonts/OFL.txt serenity-rust/LICENSE-font.txt
+          cp target/release/serenity serenity-rust/bin/
+          tar -czf serenity-rust.tar.gz serenity-rust
+      - name: Install it and check that it starts
+        env:
+          SERENITY_DATA: ${{ runner.temp }}/serenity
+          SERENITY_FILES_ONLY: 1
+          SERENITY_NO_SOUND: 1
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          tar -xzf serenity-rust.tar.gz -C "$RUNNER_TEMP"
+          HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/serenity-rust/install.sh"
+          code=0
+          timeout 10 xvfb-run -a "$RUNNER_TEMP/home/.local/bin/serenity-rust" > start.log 2>&1 || code=$?
+          cat start.log
+          # Still open when time ran out, and no complaints from a screen.
+          [ "$code" = 124 ] && ! grep "qrc:/" start.log
+      - uses: actions/upload-artifact@v7
+        with:
+          path: serenity-rust.tar.gz
+          archive: false # A zip would drop what makes install.sh runnable.
+          retention-days: 14
+          if-no-files-found: error
