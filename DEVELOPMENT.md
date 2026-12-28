@@ -41,7 +41,7 @@ tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 
 ## Troubleshooting
 
-- `SERENITY_MPV_LOG=1 serenity-rust` writes mpv's log to `/tmp/serenity-mpv.log`. Don't share it: it holds your server's address and your sign-in.
+- `SERENITY_MPV_LOG=1 serenity-rust` writes what mpv says to `~/.cache/serenity-rust/mpv.log`. Your sign-in and your server's address are left out, but it can still name what you played, so look before sharing it.
 - Press I while something plays, or open Settings > App > Playback reports afterwards. The Copy button leaves out titles, addresses and accounts, so that report is safe to share.
 
 ## Keep it private

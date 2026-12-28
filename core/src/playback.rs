@@ -3,12 +3,14 @@ use crate::follow::{Part, Segment, is_finished, segment_at};
 use crate::jellyfin::{Jellyfin, PlayInfo, Progress};
 use crate::mpv::{End, Event, Mpv};
 use crate::outbox::{Outbox, Reporter};
-use crate::report::{Log, Session, Sessions, clean, secrets};
+use crate::report::{Log, Session, Sessions, clean, longest_first, secrets};
 use crate::tracks::{Chosen, Like, Picks, Remembered, Track, TrackKind, Wanted, choose};
 use crate::types::{Friendly, Kind, Languages, Result, Title};
 use crate::{lock, now_ms};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -128,8 +130,11 @@ struct Worker {
     surface: Arc<AtomicBool>,
     sessions: Arc<Mutex<Sessions>>,
     log: Arc<Mutex<Log>>,
-    /// What to keep out of the report. Stays after a title ends, because mpv can still have something to say.
+    /// What to keep out of the report and the log. Covers the title before this one too, because mpv can still have something to say about it.
     secrets: Vec<String>,
+    own_secrets: Vec<String>,
+    /// Everything mpv says, if someone asked for it.
+    trace: Option<File>,
     live: Arc<AtomicBool>,
     current: Option<Current>,
     active_entry: i64,
@@ -147,7 +152,7 @@ impl Drop for Playback {
 }
 
 impl Playback {
-    pub fn new(mpv: Mpv, outbox: Arc<Outbox>, reporter: Reporter, notify: Notify, options: Arc<dyn Fn() -> Options + Send + Sync>, every: Duration) -> Self {
+    pub fn new(mpv: Mpv, outbox: Arc<Outbox>, reporter: Reporter, notify: Notify, options: Arc<dyn Fn() -> Options + Send + Sync>, every: Duration, trace: Option<File>) -> Self {
         let mpv = Arc::new(mpv);
         let (messages, inbox) = channel();
         let (asks, surface) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
@@ -155,7 +160,7 @@ impl Playback {
         let live = Arc::new(AtomicBool::new(false));
         let own_scale = mpv.number("sub-scale").unwrap_or(1.0);
         let mut worker = Worker {
-            mpv: mpv.clone(), outbox, reporter, notify, options, messages: messages.clone(), asks: asks.clone(), surface: surface.clone(), sessions: sessions.clone(), log: log.clone(), secrets: Vec::new(), live: live.clone(),
+            mpv: mpv.clone(), outbox, reporter, notify, options, messages: messages.clone(), asks: asks.clone(), surface: surface.clone(), sessions: sessions.clone(), log: log.clone(), secrets: Vec::new(), own_secrets: Vec::new(), trace, live: live.clone(),
             current: None, active_entry: -1, active_loaded: false, serial: 0, every, own_scale,
         };
         std::thread::Builder::new().name("playback".into()).spawn(move || worker.run(&inbox)).expect("a thread");
@@ -312,7 +317,8 @@ impl Worker {
         self.serial += 1;
         let log = Log::default();
         *lock(&self.log) = log.clone();
-        self.secrets = secrets(&start);
+        let before = std::mem::replace(&mut self.own_secrets, secrets(&start));
+        self.secrets = longest_first(before.into_iter().chain(self.own_secrets.iter().cloned()));
         let tracks = start.info.tracks.clone();
         let mpv = &self.mpv;
         let failed = |_| Friendly::new("mpv couldn’t open this title.");
@@ -348,11 +354,17 @@ impl Worker {
                 self.check_loaded();
             }
             Event::EndFile { entry, reason, error } => self.on_end(entry, reason, error),
-            Event::Log(part, text) => {
+            Event::Log { part, text, serious } => {
                 // Repeated lines often differ only in where in memory something is.
                 let text = text.split_whitespace().filter(|word| !word.starts_with("0x")).collect::<Vec<_>>().join(" ");
                 if !text.is_empty() {
-                    lock(&self.log).add(clean(&format!("{part}: {text}"), &self.secrets));
+                    let line = clean(&format!("{part}: {text}"), &self.secrets);
+                    if let Some(trace) = &mut self.trace {
+                        let _ = writeln!(trace, "{line}");
+                    }
+                    if serious {
+                        lock(&self.log).add(line);
+                    }
                 }
             }
             Event::Restarted => {

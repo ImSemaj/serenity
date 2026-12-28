@@ -45,6 +45,8 @@ pub struct Setup {
     /// Pictures and lists that can be fetched again.
     pub cache: PathBuf,
     pub mpv_options: Vec<(&'static str, &'static str)>,
+    /// Where to write what mpv says, to find out why something won't play.
+    pub mpv_log: Option<PathBuf>,
     /// Tests don't touch the real password store.
     pub files_only: bool,
     pub report_every: Duration,
@@ -141,7 +143,7 @@ impl App {
 
     /// Made separately, because mpv has to start after the window system has.
     pub fn start_player(&self) -> std::result::Result<(), String> {
-        let mpv = Mpv::new(self.settings().use_mpv_config, &self.setup.mpv_options)?;
+        let mpv = Mpv::new(self.settings().use_mpv_config, self.setup.mpv_log.is_some(), &self.setup.mpv_options)?;
         let (me, options) = (self.me.clone(), self.me.clone());
         let playback = Playback::new(
             mpv,
@@ -157,6 +159,10 @@ impl App {
                 Options { autoplay, intros }
             })),
             self.setup.report_every,
+            self.setup.mpv_log.as_ref().and_then(|path| {
+                std::fs::create_dir_all(path.parent()?).ok()?;
+                crate::files::private(path).ok()
+            }),
         );
         let _ = playback.mpv.set("volume", &self.settings().volume.to_string());
         let _ = self.playback.set(playback);

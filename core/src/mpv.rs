@@ -49,6 +49,8 @@ unsafe extern "C" {
     fn mpv_free(data: *mut c_void);
 }
 
+/// mpv's number for a warning. More serious ones are lower.
+const WARNING: c_int = 30;
 const FLAG: c_int = 3;
 const DOUBLE: c_int = 5;
 const STRING: c_int = 1;
@@ -58,8 +60,8 @@ pub enum Event {
     StartFile { entry: i64 },
     FileLoaded,
     EndFile { entry: i64, reason: End, error: Option<String> },
-    /// A warning or an error, and which part of mpv it came from.
-    Log(String, String),
+    /// Something mpv said, and which part of it. `serious` is a warning or an error.
+    Log { part: String, text: String, serious: bool },
     /// Playing again, after a seek or at the start.
     Restarted,
     Number(&'static str, Option<f64>),
@@ -94,8 +96,8 @@ fn outcome(code: c_int) -> Result<(), String> {
 }
 
 impl Mpv {
-    /// `extra` comes after everything else, for tests.
-    pub fn new(use_config: bool, extra: &[(&str, &str)]) -> Result<Self, String> {
+    /// `chatty` hears everything mpv says instead of only warnings. `extra` comes after everything else, for tests.
+    pub fn new(use_config: bool, chatty: bool, extra: &[(&str, &str)]) -> Result<Self, String> {
         let ctx = unsafe { mpv_create() };
         if ctx.is_null() {
             return Err("mpv couldn’t start".into());
@@ -108,7 +110,6 @@ impl Mpv {
             ("load-scripts", "no"),
             ("ytdl", "no"),
             ("idle", "yes"),
-            ("terminal", "no"),
             ("hwdec", "auto-safe"),
             ("audio-client-name", "Serenity"),
         ] {
@@ -116,7 +117,8 @@ impl Mpv {
         }
         outcome(unsafe { mpv_initialize(ctx) })?;
         // Set after mpv.conf has been read, because these would open a second window or compete with Jellyfin.
-        for (name, value) in [("vo", "libmpv"), ("force-window", "no"), ("keep-open", "no"), ("osc", "no"), ("osd-level", "0"), ("resume-playback", "no"), ("save-position-on-quit", "no"), ("fullscreen", "no")].iter().chain(extra) {
+        // mpv repeats every setting in its own log, including the sign-in, so it never writes one itself.
+        for (name, value) in [("log-file", ""), ("terminal", "no"), ("vo", "libmpv"), ("force-window", "no"), ("keep-open", "no"), ("osc", "no"), ("osd-level", "0"), ("resume-playback", "no"), ("save-position-on-quit", "no"), ("fullscreen", "no")].iter().chain(extra) {
             let _ = mpv.set(name, value);
         }
         for (list, format) in [(&NUMBERS[..], DOUBLE), (&FLAGS[..], FLAG), (&TEXTS[..], STRING)] {
@@ -124,7 +126,7 @@ impl Mpv {
                 outcome(unsafe { mpv_observe_property(ctx, 0, c(name).as_ptr(), format) })?;
             }
         }
-        outcome(unsafe { mpv_request_log_messages(ctx, c("warn").as_ptr()) })?;
+        outcome(unsafe { mpv_request_log_messages(ctx, c(if chatty { "v" } else { "warn" }).as_ptr()) })?;
         Ok(mpv)
     }
 
@@ -169,7 +171,7 @@ impl Mpv {
             2 => {
                 let log = unsafe { &*event.data.cast::<RawLog>() };
                 let text = |text: *const c_char| unsafe { CStr::from_ptr(text) }.to_string_lossy().trim().to_string();
-                Some(Event::Log(text(log.prefix), text(log.text)))
+                Some(Event::Log { part: text(log.prefix), text: text(log.text), serious: log.number <= WARNING })
             }
             6 => Some(Event::StartFile { entry: unsafe { *event.data.cast::<i64>() } }),
             7 => {

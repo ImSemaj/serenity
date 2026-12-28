@@ -52,17 +52,20 @@ pub fn secrets(start: &Start) -> Vec<String> {
     let address = session.server.split("://").nth(1).unwrap_or_default();
     let host = address.split(['/', ':']).next().unwrap_or_default();
     let title = &start.title;
-    let mut all: Vec<String> = [
+    longest_first([
         &title.name, &title.show, &title.id, title.show_id.as_ref().unwrap_or(&title.id), &start.info.source_id, start.info.play_session_id.as_ref().unwrap_or(&title.id),
         &session.token, &session.server_name, &session.user_name, &session.user_id, &session.device_id, &address.to_string(), &host.to_string(),
     ]
     .into_iter()
     .chain(start.info.external_subtitles.iter().map(|subtitle| &subtitle.title))
     .filter(|word| word.chars().count() > 1)
-    .cloned()
-    .collect();
-    // Longer ones first, so part of a name can't be left behind.
-    all.sort_by_key(|word| std::cmp::Reverse(word.len()));
+    .cloned())
+}
+
+/// Longer ones first, so part of a name can't be left behind.
+pub fn longest_first(words: impl Iterator<Item = String>) -> Vec<String> {
+    let mut all: Vec<String> = words.collect();
+    all.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     all.dedup();
     all
 }

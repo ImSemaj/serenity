@@ -124,10 +124,12 @@ fn main() {
     }
     // Its own folders, so the Electron version's settings are never touched.
     let data = std::env::var_os("SERENITY_DATA").map(PathBuf::from);
+    let cache = data.as_ref().map_or_else(|| folder("XDG_CACHE_HOME", ".cache").join("serenity-rust"), |data| data.join("cache"));
     let setup = Setup {
-        cache: data.as_ref().map_or_else(|| folder("XDG_CACHE_HOME", ".cache").join("serenity-rust"), |data| data.join("cache")),
+        mpv_log: std::env::var_os("SERENITY_MPV_LOG").map(|_| cache.join("mpv.log")),
+        cache,
         data: data.unwrap_or_else(|| folder("XDG_CONFIG_HOME", ".config").join("serenity-rust")),
-        mpv_options: [("SERENITY_NO_SOUND", ("ao", "null")), ("SERENITY_MPV_LOG", ("log-file", "/tmp/serenity-mpv.log"))].into_iter().filter(|(name, _)| std::env::var_os(name).is_some()).map(|(_, option)| option).collect(),
+        mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
         files_only: std::env::var_os("SERENITY_FILES_ONLY").is_some(),
         report_every: Duration::from_secs(10),
     };
