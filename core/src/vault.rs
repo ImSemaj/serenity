@@ -59,14 +59,10 @@ impl Vault {
         stored
     }
 
-    /// The one from last time. `unstored` says the store never got it, so whatever is in there is older and could be someone else's.
-    pub fn reopen(&self, name: &str, unstored: &mut bool) -> Option<String> {
-        match fs::read_to_string(self.old_file(name)) {
-            Ok(old) if !old.is_empty() => *unstored = !self.set(name, &old),
-            _ if *unstored => return None,
-            _ => {}
-        }
-        self.get(name)
+    /// Moves a sign-in from an earlier alpha's plain file to where it belongs. Gives back whether the store took it, or None when there was no file.
+    pub fn adopt(&self, name: &str) -> Option<bool> {
+        let old = fs::read_to_string(self.old_file(name)).ok().filter(|old| !old.is_empty())?;
+        Some(self.set(name, &old))
     }
 
     pub fn forget(&self, name: &str) {

@@ -29,7 +29,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -40,6 +41,8 @@ struct Saved {
     unstored: bool,
     window: Value,
     settings: Settings,
+    /// What was on the server last time, so opening doesn't have to wait for it.
+    libraries: Vec<Library>,
     /// Tracks picked in each show, by server, person and show.
     shows: HashMap<String, Remembered>,
     /// Continue watching choices, by server and person.
@@ -74,6 +77,8 @@ pub struct App {
     vault: Arc<Vault>,
     saved: Mutex<Kept<Saved>>,
     jellyfin: Mutex<Option<Arc<Jellyfin>>>,
+    /// Reading the sign-in from the password store, which can take a moment.
+    remembering: Mutex<Option<JoinHandle<()>>>,
     outbox: Arc<Outbox>,
     reporter: Reporter,
     anilist: AniList,
@@ -90,6 +95,7 @@ pub struct App {
     /// Things that went wrong while opening, shown once there's a window.
     problems: Mutex<Vec<String>>,
     me: Weak<App>,
+    opened: Instant,
 }
 
 fn random_id() -> String {
@@ -108,6 +114,7 @@ fn value(value: impl Serialize) -> Result<Value> {
 
 impl App {
     pub fn open(mut setup: Setup, emit: Emit) -> Arc<Self> {
+        let opened = Instant::now();
         let http = Http::default();
         let mut problems = Vec::new();
         let (mut saved, message) = Kept::<Saved>::open(setup.data.join("settings.json"));
@@ -125,13 +132,7 @@ impl App {
         let tell = emit.clone();
         let (anilist, message) = AniList::open(setup.data.join("anilist.json"), vault.clone(), Arc::new(http.clone()), Arc::new(move || ids.load()), Arc::new(move |message| tell("warning", json!({ "message": message }))));
         problems.extend(message);
-        let mut unstored = saved.data.unstored;
-        let token = vault.reopen("jellyfin", &mut unstored);
-        if unstored != saved.data.unstored {
-            saved.data.unstored = unstored;
-            let _ = saved.save();
-        }
-        let jellyfin = saved.data.session.clone().zip(token).map(|(session, token)| Arc::new(Jellyfin::new(Session { token, ..session }, http.clone())));
+        let known = Some(saved.data.libraries.clone()).filter(|known| !known.is_empty());
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             let owner = me.clone();
             let discord = Discord::new(Arc::new(move |title| owner.upgrade()?.jellyfin().ok()?.public_poster(title)));
@@ -150,10 +151,16 @@ impl App {
             let tell = emit.clone();
             let updates = Updates::new(setup.updates.take(), setup.cache.join("update"), http.clone(), Box::new(move || tell("updates", Value::Null)));
             Self {
-                updates, restart: AtomicBool::new(false), reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(jellyfin), outbox, anilist, discord, media, emit,
-                playback: OnceLock::new(), starting: Mutex::new(()), libraries: Mutex::new(None), problems: Mutex::new(problems), me: me.clone(),
+                updates, restart: AtomicBool::new(false), reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(None), remembering: Mutex::new(None), outbox, anilist, discord, media, emit,
+                playback: OnceLock::new(), starting: Mutex::new(()), libraries: Mutex::new(known), problems: Mutex::new(problems), me: me.clone(), opened,
             }
         });
+        let owner = Arc::downgrade(&app);
+        *lock(&app.remembering) = Some(std::thread::spawn(move || {
+            if let Some(app) = owner.upgrade() {
+                app.remember_sign_in();
+            }
+        }));
         let owner = Arc::downgrade(&app);
         std::thread::Builder::new()
             .name("catching up".into())
@@ -225,7 +232,29 @@ impl App {
         self.playback.get().ok_or_else(|| Friendly::new("mpv couldn’t start, so nothing can play. Check that mpv is installed."))
     }
 
+    fn remember_sign_in(&self) {
+        let adopted = self.vault.adopt("jellyfin");
+        let mut saved = lock(&self.saved);
+        if let Some(stored) = adopted {
+            saved.data.unstored = !stored;
+            let _ = saved.save();
+        }
+        let (session, unstored) = (saved.data.session.clone(), saved.data.unstored);
+        drop(saved);
+        // Whatever the store has is older than the sign-in that never got there, and could be someone else's.
+        let token = if unstored && adopted.is_none() { None } else { self.vault.get("jellyfin") };
+        *lock(&self.jellyfin) = session.zip(token).map(|(session, token)| Arc::new(Jellyfin::new(Session { token, ..session }, self.http.clone())));
+    }
+
+    /// Everyone waits here until it's known who's signed in.
+    fn remembered(&self) {
+        if let Some(reading) = lock(&self.remembering).take() {
+            let _ = reading.join();
+        }
+    }
+
     fn jellyfin(&self) -> Result<Arc<Jellyfin>> {
+        self.remembered();
         lock(&self.jellyfin).clone().ok_or_else(|| Friendly::coded("Sign in to Jellyfin first.", Code::SignedOut))
     }
 
@@ -369,7 +398,13 @@ impl App {
             return Ok(known);
         }
         let libraries = jellyfin.libraries()?;
-        *lock(&self.libraries) = Some(libraries.clone());
+        // Someone else may have signed in while this waited.
+        if self.jellyfin().is_ok_and(|now| Self::person(&now) == Self::person(jellyfin)) {
+            *lock(&self.libraries) = Some(libraries.clone());
+            if lock(&self.saved).data.libraries != libraries {
+                self.change(|saved| saved.libraries = libraries.clone());
+            }
+        }
         Ok(libraries)
     }
 
@@ -513,13 +548,14 @@ impl App {
             "last-account" => value(lock(&self.saved).data.session.as_ref().map(|session| json!({ "server": session.server, "user": session.user_name }))),
             "problems" => value(std::mem::take(&mut *lock(&self.problems))),
             "sign-in" => {
+                self.remembered();
                 let install_id = lock(&self.saved).data.install_id.clone();
                 let jellyfin = Jellyfin::sign_in(&arg::<String>(args, "server")?, &arg::<String>(args, "user")?, &arg::<String>(args, "password")?, &install_id, self.http.clone())?;
                 let stored = self.vault.set("jellyfin", &jellyfin.session.token);
                 if !stored {
                     (self.emit)("warning", json!({ "message": "Serenity will ask you to sign in again next time. It only saves sign-ins in KWallet or GNOME Keyring, and neither one answered." }));
                 }
-                self.change(|saved| (saved.session, saved.unstored) = (Some(jellyfin.session.clone()), !stored));
+                self.change(|saved| (saved.session, saved.unstored, saved.libraries) = (Some(jellyfin.session.clone()), !stored, Vec::new()));
                 *lock(&self.libraries) = None;
                 let account = Self::account(&jellyfin);
                 *lock(&self.jellyfin) = Some(Arc::new(jellyfin));
@@ -527,13 +563,14 @@ impl App {
                 Ok(account)
             }
             "sign-out" => {
+                self.remembered();
                 if let Some(player) = self.playback() {
                     player.stop();
                 }
                 self.reporter.settle(Duration::from_secs(3));
                 let jellyfin = lock(&self.jellyfin).take();
                 self.vault.forget("jellyfin");
-                self.change(|saved| saved.session = None);
+                self.change(|saved| (saved.session, saved.libraries) = (None, Vec::new()));
                 *lock(&self.libraries) = None;
                 self.clear_art();
                 if let Some(jellyfin) = jellyfin {
@@ -542,7 +579,7 @@ impl App {
                 Ok(Value::Null)
             }
             "settings" => {
-                let libraries = self.jellyfin().ok().and_then(|jellyfin| self.libraries(&jellyfin, args["again"] == true).ok());
+                let libraries = self.jellyfin().ok().and_then(|jellyfin| self.libraries(&jellyfin, args["again"] == true).ok()).or_else(|| lock(&self.libraries).clone());
                 value(self.settings().tidy(libraries.as_deref()))
             }
             "save-settings" => {
@@ -698,6 +735,13 @@ impl App {
             }
             "restart" => {
                 self.restart.store(true, Ordering::Release);
+                Ok(Value::Null)
+            }
+            // How far opening has come, to see what's slow.
+            "opened" => {
+                if std::env::var_os("SERENITY_TIMES").is_some() {
+                    eprintln!("{:>6} ms  {}", self.opened.elapsed().as_millis(), args["what"].as_str().unwrap_or_default());
+                }
                 Ok(Value::Null)
             }
             "about" => Ok(json!({ "version": env!("CARGO_PKG_VERSION"), "mpv": self.playback().and_then(|player| player.mpv.get("mpv-version")) })),

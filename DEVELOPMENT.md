@@ -50,6 +50,7 @@ It has to stay a pre-release for now. Version 1 looks for its updates in the sam
 
 ## Troubleshooting
 
+- `SERENITY_TIMES=1 serenity-rust` prints how long opening takes, in milliseconds.
 - `SERENITY_NO_KEYRING=1 serenity-rust` acts as if there's no KWallet or GNOME Keyring, so nothing about a sign-in is saved.
 - `SERENITY_MPV_LOG=1 serenity-rust` writes what mpv says to `~/.cache/serenity-rust/mpv.log`. Your sign-in and your server's address are left out, but it can still name what you played, so look before sharing it.
 - Press I while something plays, or open Settings > App > Playback reports afterwards. The Copy button leaves out titles, addresses and accounts, so that report is safe to share.

@@ -127,12 +127,18 @@ pub struct AniList {
 impl AniList {
     pub fn open(path: PathBuf, vault: Arc<Vault>, ask: Arc<dyn Ask>, ids: LoadIds, tell: Arc<dyn Fn(String) + Send + Sync>) -> (Self, Option<String>) {
         let (mut kept, message) = Kept::<State>::open(path);
-        let mut unstored = kept.data.unstored;
-        let code = vault.reopen("anilist", &mut unstored);
-        kept.data.unstored = unstored;
-        // A store that just isn't open yet can still have it, so that isn't the same as never having got it.
-        kept.data.expired |= unstored && code.is_none();
-        let _ = kept.save();
+        match vault.adopt("anilist") {
+            Some(stored) => {
+                kept.data.unstored = !stored;
+                let _ = kept.save();
+            }
+            // Whatever the store has is older than the code that never got there.
+            None if kept.data.unstored && !kept.data.expired => {
+                kept.data.expired = true;
+                let _ = kept.save();
+            }
+            None => {}
+        }
         (Self { state: Mutex::new(kept), vault, ask, ids, tell, syncing: Mutex::new(()) }, message)
     }
 

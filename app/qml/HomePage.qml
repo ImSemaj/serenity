@@ -36,6 +36,7 @@ Page {
         }
         app.ask("watching", {}, fresh(value => {
             if (!Words.same(page.watching, value.shown)) page.watching = value.shown
+            if (first) app.ask("opened", { what: "Continue watching" })
             if (!Words.same(page.everyWatching, value.all)) page.everyWatching = value.all
         }))
         for (const { id } of app.settings.libraries) app.ask("shelf", { id }, fresh(value => { found[id] = value; if (first) page.shelves = Object.assign({}, page.shelves, { [id]: value }) }, () => {
@@ -43,6 +44,7 @@ Page {
             const all = Object.assign({}, page.shelves, found)
             if (!Words.same(all, page.shelves)) page.shelves = all
             page.settled = true
+            if (first) app.ask("opened", { what: "all of Home" })
         }))
         if (app.settings.source !== "recent") app.ask("featured", {}, fresh(value => { if (!page.chosen.length || app.settings.source !== page.chosenFrom) { page.chosen = value; page.chosenFrom = app.settings.source } }))
     }
