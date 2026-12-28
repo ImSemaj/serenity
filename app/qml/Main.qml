@@ -167,6 +167,12 @@ Window {
                 else if (details.place === "nowhere") app.say({ stay: true, waiting: true, text: "Your place isn’t saved yet: " + place + " in " + details.title + ". Serenity keeps trying while it’s open.", button: "Try now", act: () => app.refresh(), second: "Copy time", secondAct: () => Core.copy(place) })
             } else if (name === "changed") app.refresh()
             else if (name === "updates") app.loadUpdates()
+            else if (name === "volume") player.heardVolume(details.level)
+            else if (name === "press") {
+                if (details.what === "stop") app.closePlayer()
+                else if (details.what === "quit") app.close()
+                else { if (app.visibility === Window.Minimized) Core.setFullscreen(app, player.open); app.raise(); app.requestActivate() }
+            }
             else if (name === "warning") app.say({ text: details.message })
         }
     }

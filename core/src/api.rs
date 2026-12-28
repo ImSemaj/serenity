@@ -8,6 +8,7 @@ use crate::home::{self, Hidden, Shelf};
 use crate::http::Http;
 use crate::jellyfin::{Jellyfin, Session};
 use crate::lock;
+use crate::media::{self, Media, Press};
 use crate::mpv::Mpv;
 use crate::now_ms;
 use crate::outbox::{Outbox, Reporter};
@@ -56,6 +57,8 @@ pub struct Setup {
     /// Where sign-ins are kept.
     pub store: Store,
     pub report_every: Duration,
+    /// Off in tests, which would otherwise answer to the keys on this PC.
+    pub media_keys: bool,
     /// Where new versions come from.
     pub updates: Option<Source>,
 }
@@ -75,6 +78,7 @@ pub struct App {
     reporter: Reporter,
     anilist: AniList,
     discord: Discord,
+    media: Option<Media>,
     emit: Emit,
     playback: OnceLock<Playback>,
     updates: Updates,
@@ -131,10 +135,22 @@ impl App {
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             let owner = me.clone();
             let discord = Discord::new(Arc::new(move |title| owner.upgrade()?.jellyfin().ok()?.public_poster(title)));
+            let (presser, finder) = (me.clone(), me.clone());
+            let media = setup.media_keys.then(|| {
+                Media::new(
+                    Arc::new(move |what| {
+                        if let Some(app) = presser.upgrade() {
+                            app.on_press(what);
+                        }
+                    }),
+                    Arc::new(move |title| finder.upgrade()?.picture_on_disk(title.images.poster.as_deref().or(title.images.still.as_deref())?, 480)),
+                    saved.data.settings.volume,
+                )
+            });
             let tell = emit.clone();
             let updates = Updates::new(setup.updates.take(), setup.cache.join("update"), http.clone(), Box::new(move || tell("updates", Value::Null)));
             Self {
-                updates, restart: AtomicBool::new(false), reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(jellyfin), outbox, anilist, discord, emit,
+                updates, restart: AtomicBool::new(false), reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(jellyfin), outbox, anilist, discord, media, emit,
                 playback: OnceLock::new(), starting: Mutex::new(()), libraries: Mutex::new(None), problems: Mutex::new(problems), me: me.clone(),
             }
         });
@@ -229,13 +245,23 @@ impl App {
     fn on_notice(&self, notice: Notice) {
         match notice {
             Notice::Show(name, details) => {
-                if name == "playing" && self.settings().discord && details["loaded"] == true {
+                let number = |name: &str| details[name].as_i64().unwrap_or(0);
+                if name == "playing" && details["loaded"] == true {
                     if let Ok(item) = Title::deserialize(&details["item"]) {
-                        let number = |name: &str| details[name].as_i64().unwrap_or(0);
-                        self.discord.update(Some(Now { item, position_ms: number("positionMs"), duration_ms: number("durationMs"), paused: details["paused"] == true }));
+                        let (position_ms, duration_ms, paused) = (number("positionMs"), number("durationMs"), details["paused"] == true);
+                        if let Some(media) = &self.media {
+                            media.update(Some(media::Now { item: item.clone(), position_ms, duration_ms, paused, has_next: !details["next"].is_null() }));
+                        }
+                        if self.settings().discord {
+                            self.discord.update(Some(Now { item, position_ms, duration_ms, paused }));
+                        }
+                    }
+                } else if name == "time" {
+                    if let Some(media) = &self.media {
+                        media.position(number("positionMs"));
                     }
                 } else if name == "ended" && details["following"] != true {
-                    self.discord.update(None);
+                    self.nothing_plays();
                 }
                 (self.emit)(name, details);
             }
@@ -258,6 +284,53 @@ impl App {
                 });
             }
             Notice::Changed => (self.emit)("changed", Value::Null),
+        }
+    }
+
+    fn nothing_plays(&self) {
+        self.discord.update(None);
+        if let Some(media) = &self.media {
+            media.update(None);
+        }
+    }
+
+    /// A media key, or a button on the desktop's panel.
+    fn on_press(&self, what: Press) {
+        let Some(player) = self.playback() else { return };
+        let mpv = &player.mpv;
+        let _ = match what {
+            Press::PlayPause => mpv.command(&["cycle", "pause"]),
+            Press::Play => mpv.set("pause", "no"),
+            Press::Pause => mpv.set("pause", "yes"),
+            Press::SeekBy(ms) => mpv.command(&["seek", &format!("{:.3}", ms as f64 / 1000.0), "relative+exact"]),
+            Press::SeekTo(ms) => mpv.command(&["seek", &format!("{:.3}", ms as f64 / 1000.0), "absolute+exact"]),
+            Press::Next => {
+                player.next();
+                Ok(())
+            }
+            Press::Volume(level) => {
+                self.set_volume(level, false, true);
+                (self.emit)("volume", json!({ "level": level }));
+                Ok(())
+            }
+            // The window does these itself, so it leaves the player the same way as always.
+            Press::Stop | Press::Raise | Press::Quit => {
+                (self.emit)("press", json!({ "what": format!("{what:?}").to_lowercase() }));
+                Ok(())
+            }
+        };
+    }
+
+    fn set_volume(&self, level: f64, muted: bool, keep: bool) {
+        if let Some(player) = self.playback() {
+            let _ = player.mpv.set("volume", &level.to_string());
+            let _ = player.mpv.set("mute", if muted { "yes" } else { "no" });
+        }
+        if let Some(media) = &self.media {
+            media.volume(if muted { 0.0 } else { level });
+        }
+        if keep {
+            self.change(|saved| saved.settings.volume = level);
         }
     }
 
@@ -325,17 +398,26 @@ impl App {
         }
         // Whatever was playing goes first, so playing the same title again carries on from where it really was.
         player.make_way();
+        let started = self.start(player, &jellyfin, title, from_start, picks, ask);
+        if !matches!(started, Ok(true)) {
+            self.nothing_plays(); // The last one is gone, and this one never came.
+        }
+        started.map(drop)
+    }
+
+    /// Gives back whether it's playing. It isn't when something else was chosen in the meantime.
+    fn start(&self, player: &Playback, jellyfin: &Arc<Jellyfin>, title: &Title, from_start: bool, picks: Picks, ask: u64) -> Result<bool> {
         self.reporter.settle(Duration::from_secs(3));
         let (position, info, library) = std::thread::scope(|scope| {
             let info = scope.spawn(|| jellyfin.play_info(&title.id));
             let library = scope.spawn(|| jellyfin.library_of(title).ok().flatten());
-            let position = if from_start { 0 } else { self.position(&jellyfin, title) };
+            let position = if from_start { 0 } else { self.position(jellyfin, title) };
             (position, info.join(), library.join().unwrap_or_default())
         });
         let info = info.unwrap_or_else(|_| Err(Friendly::new("Something went wrong. Try again.")))?;
         let settings = self.settings();
         let languages = settings.library(library.as_ref()).languages;
-        let mut remembered = self.tracks_of(&jellyfin, title).unwrap_or_default();
+        let mut remembered = self.tracks_of(jellyfin, title).unwrap_or_default();
         let chosen = choose(&info.tracks, &languages, Some(&remembered), &picks);
         if let Some(show) = title.show_id.as_ref().filter(|_| title.kind == Kind::Episode && picks != Picks::default()) {
             // Playing something with tracks picked on its page makes them stick.
@@ -347,14 +429,14 @@ impl App {
             }
             self.keep_tracks(show, remembered.clone());
         }
-        let person = Self::person(&jellyfin);
-        if self.shelf(&jellyfin).hidden.contains_key(title.group()) {
+        let person = Self::person(jellyfin);
+        if self.shelf(jellyfin).hidden.contains_key(title.group()) {
             self.change(|saved| saved.shelves.entry(person).or_default().hidden.remove(title.group()));
         }
         if !player.is_latest(ask) {
-            return Ok(());
+            return Ok(false);
         }
-        player.play(Start { title: title.clone(), info, chosen, languages, remembered, jellyfin, start_ms: position, subtitle_scale: settings.subtitle_scale() })
+        player.play(Start { title: title.clone(), info, chosen, languages, remembered, jellyfin: jellyfin.clone(), start_ms: position, subtitle_scale: settings.subtitle_scale() }).map(|()| true)
     }
 
     /// Saves your place before Serenity goes.
@@ -363,7 +445,7 @@ impl App {
             player.stop();
         }
         self.reporter.settle(Duration::from_secs(4));
-        self.discord.update(None);
+        self.nothing_plays();
     }
 
     /// What to open now that this one is closing, if someone asked for that.
@@ -377,6 +459,14 @@ impl App {
 
     /// A picture by its name, from disk when it was seen before. Its tag changes whenever the artwork does.
     pub fn picture(&self, name: &str, width: u32) -> Option<Vec<u8>> {
+        self.find_picture(name, width).map(|(bytes, _)| bytes)
+    }
+
+    fn picture_on_disk(&self, name: &str, width: u32) -> Option<PathBuf> {
+        self.find_picture(name, width).map(|(_, file)| file).filter(|file| file.exists())
+    }
+
+    fn find_picture(&self, name: &str, width: u32) -> Option<(Vec<u8>, PathBuf)> {
         let format = if name.contains("/Logo/") { "Png" } else { "Jpg" };
         let path = art::path(name, width, format)?;
         let jellyfin = self.jellyfin().ok()?;
@@ -384,12 +474,12 @@ impl App {
         let folder = self.setup.cache.join("art").join(format!("{:02x}", hash[0]));
         let file = folder.join(hash.iter().skip(1).take(15).map(|byte| format!("{byte:02x}")).collect::<String>());
         if let Ok(bytes) = std::fs::read(&file) {
-            return Some(bytes);
+            return Some((bytes, file));
         }
         let bytes = jellyfin.picture(&path).ok()?;
         let new = file.with_extension(random_id());
         let _ = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&new, &bytes)).and_then(|()| std::fs::rename(&new, &file));
-        Some(bytes)
+        Some((bytes, file))
     }
 
     fn account(jellyfin: &Jellyfin) -> Value {
@@ -550,6 +640,7 @@ impl App {
             }
             "stop" => {
                 self.player()?.stop();
+                self.nothing_plays(); // Between two episodes there's nothing to stop, but the last one still shows.
                 Ok(Value::Null)
             }
             "next" => {
@@ -577,13 +668,7 @@ impl App {
                 Ok(Value::Null)
             }
             "volume" => {
-                let level = args["level"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0);
-                let mpv = &self.player()?.mpv;
-                let _ = mpv.set("volume", &level.to_string());
-                let _ = mpv.set("mute", if args["muted"] == true { "yes" } else { "no" });
-                if args["keep"] == true {
-                    self.change(|saved| saved.settings.volume = level);
-                }
+                self.set_volume(args["level"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0), args["muted"] == true, args["keep"] == true);
                 Ok(Value::Null)
             }
             "pick-track" => {

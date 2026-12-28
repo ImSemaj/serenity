@@ -33,7 +33,9 @@ Rectangle {
 
     function wake() { controls = true; rest.restart() }
     function seekBy(ms) { if (loaded) { app.ask("seek", { by: ms }); wake() } }
-    function setVolume(level, keep) { muted = false; volume = Math.max(0, Math.min(100, level)); app.ask("volume", { level: volume, muted: false, keep: keep === true }); wake() }
+    function setVolume(level, keep) { muted = false; volume = Math.max(0, Math.min(100, level)); if (keep) app.settings.volume = volume; app.ask("volume", { level: volume, muted: false, keep: keep === true }); wake() }
+    /* Changed from outside, such as on the desktop's panel. */
+    function heardVolume(level) { muted = false; volume = app.settings.volume = level; wake() }
     function toggleMute() { muted = !muted; app.ask("volume", { level: volume, muted }); wake() }
     function leave() { app.closePlayer() }
     onOpenChanged: {

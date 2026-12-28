@@ -93,7 +93,7 @@ impl Pc {
 
     fn open(&self, server: &GitHub, program: PathBuf) -> Arc<App> {
         let source = Source { repo: format!("{}/repo", server.url), program, home: self.home.clone() };
-        App::open(Setup { data: self.home.join("data"), cache: self.home.join("cache"), mpv_options: vec![], mpv_log: None, store: Store::Missing, report_every: Duration::from_secs(1), updates: Some(source) }, Arc::new(|_, _| {}))
+        App::open(Setup { data: self.home.join("data"), cache: self.home.join("cache"), mpv_options: vec![], mpv_log: None, store: Store::Missing, report_every: Duration::from_secs(1), media_keys: false, updates: Some(source) }, Arc::new(|_, _| {}))
     }
 
     /// Automatic updates are on unless someone turns them off.

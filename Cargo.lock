@@ -375,6 +375,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbus-crossroads"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64bff0bd181fba667660276c6b7ebdc50cff37ce593e7adf9e734f89c8f444e8"
+dependencies = [
+ "dbus",
+]
+
+[[package]]
 name = "dbus-secret-service"
 version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1316,6 +1325,8 @@ dependencies = [
 name = "serenity-core"
 version = "2.0.0-alpha.4"
 dependencies = [
+ "dbus",
+ "dbus-crossroads",
  "image",
  "keyring",
  "pkg-config",

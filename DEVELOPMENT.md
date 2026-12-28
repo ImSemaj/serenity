@@ -35,6 +35,7 @@ It has to stay a pre-release for now. Version 1 looks for its updates in the sam
 | `core` | Everything behind the screens. Knows nothing about Qt |
 | `core/src/api.rs` | The only door between the screens and the rest |
 | `core/src/playback.rs` | Keeps mpv and Jellyfin in step |
+| `core/src/media.rs` | Media keys and the desktop's playback controls |
 | `core/src/outbox.rs` | Keeps your place safe while the server is down |
 | `core/src/vault.rs` | Keeps sign-ins in the system's password store, and nowhere else |
 | `core/src/files.rs` | Saves files so a crash or a damaged one can't lose them |
