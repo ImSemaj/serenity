@@ -82,6 +82,8 @@ pub struct Settings {
     /// "skip", "button" or "play".
     pub intros: String,
     pub discord: bool,
+    /// New versions install themselves.
+    pub updates: bool,
     pub volume: f64,
 }
 
@@ -100,6 +102,7 @@ impl Default for Settings {
             autoplay: true,
             intros: "button".into(),
             discord: true,
+            updates: true,
             volume: 100.0,
         }
     }

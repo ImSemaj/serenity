@@ -10,6 +10,8 @@ pub const UNREACHABLE: &str = "Can’t reach Jellyfin. Check the address and tha
 #[derive(Clone)]
 pub struct Http {
     agent: Agent,
+    /// Only for public files, which nothing private is sent along with.
+    public: Agent,
 }
 
 pub struct Reply {
@@ -28,19 +30,29 @@ impl Reply {
 
 impl Default for Http {
     fn default() -> Self {
+        // The certificates the system trusts, so a home server's own one works.
+        let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build();
+        let public = Agent::config_builder().max_redirects(5).tls_config(tls.clone()).build();
         let config = Agent::config_builder()
             .http_status_as_error(false)
             // A redirect could carry the password or token somewhere else, so none are followed.
             .max_redirects(0)
             .max_redirects_will_error(false)
-            // The certificates the system trusts, so a home server's own one works.
-            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+            .tls_config(tls)
             .build();
-        Self { agent: config.into() }
+        Self { agent: config.into(), public: public.into() }
     }
 }
 
 impl Http {
+    /// A file anyone can get. GitHub keeps downloads at another address, so this one follows along.
+    pub fn public(&self, url: &str, timeout: Duration) -> Result<Vec<u8>> {
+        let unreachable = |_| Friendly::coded("Can’t reach GitHub.", Code::Unreachable);
+        // Once it started encrypted, it stays that way.
+        let mut response = self.public.get(url).config().https_only(url.starts_with("https:")).timeout_global(Some(timeout)).build().call().map_err(unreachable)?;
+        response.body_mut().with_config().limit(256 * 1024 * 1024).read_to_vec().map_err(unreachable)
+    }
+
     /// The original error can hold the address and headers, so it is never passed on.
     pub fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>, timeout: Duration) -> Result<Reply> {
         let unreachable = || Friendly::coded(UNREACHABLE, Code::Unreachable);

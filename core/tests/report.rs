@@ -11,7 +11,7 @@ fn says_what_mpv_said_without_saying_where() {
     let server = Fake::start();
     let data = std::env::temp_dir().join(format!("serenity-report-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
-    let app = App::open(Setup { cache: data.join("cache"), data, mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, store: Store::Missing, report_every: Duration::from_secs(1) }, Arc::new(|_, _| {}));
+    let app = App::open(Setup { cache: data.join("cache"), data, mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, store: Store::Missing, report_every: Duration::from_secs(1), updates: None }, Arc::new(|_, _| {}));
     app.start_player().unwrap();
     app.playback().unwrap().surface_ready();
     app.call("sign-in", &json!({ "server": server.url, "user": "james", "password": "right" })).unwrap();

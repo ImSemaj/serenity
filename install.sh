@@ -11,7 +11,6 @@ if [ -n "$missing" ]; then
   echo "On CachyOS: sudo pacman -S --needed qt6-base qt6-declarative qt6-wayland mpv"
   exit 1
 fi
-install -Dm755 "$program" "$HOME/.local/bin/serenity-rust"
 install -Dm644 app/assets/icon.png "$HOME/.local/share/icons/hicolor/512x512/apps/serenity-rust.png"
 mkdir -p "$HOME/.local/share/applications"
 cat > "$HOME/.local/share/applications/serenity-rust.desktop" <<DESKTOP
@@ -24,4 +23,7 @@ Icon=serenity-rust
 Categories=AudioVideo;Video;Player;
 StartupWMClass=serenity-rust
 DESKTOP
+# Last, so the old one stays if anything before this fails. It goes next to the old one first, so there's always a whole one.
+install -Dm755 "$program" "$HOME/.local/bin/serenity-rust.new"
+mv -f "$HOME/.local/bin/serenity-rust.new" "$HOME/.local/bin/serenity-rust"
 echo "Done. Open Serenity (Rust) from your app menu, or run: $HOME/.local/bin/serenity-rust"

@@ -6,7 +6,6 @@ This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](htt
 
 ## Not here yet
 
-- Updates from inside the app
 - A Windows build
 - The small preview of Home in Settings
 - Media keys and the desktop's own playback controls
@@ -14,7 +13,21 @@ This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](htt
 
 ## Try it
 
-[DEVELOPMENT.md](DEVELOPMENT.md) has how to build it. `./install.sh` then adds it to your app menu as **Serenity (Rust)**. It keeps its own settings in `~/.config/serenity-rust`, so version 1 keeps working beside it.
+Install mpv and Qt from your package manager. On CachyOS:
+
+```
+sudo pacman -S --needed qt6-base qt6-declarative qt6-wayland mpv
+```
+
+Then download `serenity-rust.tar.gz` from the newest 2.0 version in [Releases](https://github.com/ImSemaj/serenity/releases), and run this next to it:
+
+```
+tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
+```
+
+It's in your app menu as **Serenity (Rust)**, and installs new versions by itself, if you let it. It keeps its own settings in `~/.config/serenity-rust`, so version 1 keeps working beside it.
+
+To build it yourself, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Skipper](https://github.com/intro-skipper/intro-skipper) plugin on the server.
 
@@ -22,7 +35,7 @@ You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Sk
 
 - Your password is never saved. It's only sent without encryption on a home network, or if you type an address starting with `http://` and the server doesn't offer `https`.
 - Your sign-ins are encrypted by KWallet or GNOME Keyring. Without either of those, Serenity doesn't save them and asks you to sign in each time.
-- Serenity talks to your Jellyfin server, plus AniList, GitHub and Discord if you use AniList or Discord. There's no tracking.
+- Serenity talks to your Jellyfin server and GitHub, plus AniList and Discord if you use them. There's no tracking.
 
 ## Credits
 

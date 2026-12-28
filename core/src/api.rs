@@ -16,6 +16,8 @@ use crate::settings::{Settings, Sort};
 use crate::shade::shade_of_file;
 use crate::tracks::{Picks, Remembered, TrackKind, choose};
 use crate::types::{Code, Friendly, Kind, Library, Result, Title};
+pub use crate::updates::Source;
+use crate::updates::Updates;
 pub use crate::vault::Store;
 use crate::vault::Vault;
 use serde::de::DeserializeOwned;
@@ -23,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -53,7 +56,12 @@ pub struct Setup {
     /// Where sign-ins are kept.
     pub store: Store,
     pub report_every: Duration,
+    /// Where new versions come from.
+    pub updates: Option<Source>,
 }
+
+/// How often to look for a new version.
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 
 type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -69,6 +77,9 @@ pub struct App {
     discord: Discord,
     emit: Emit,
     playback: OnceLock<Playback>,
+    updates: Updates,
+    /// Someone asked to open the new version after this one closes.
+    restart: AtomicBool,
     /// Starting a title takes a few steps, and two at once would mix them up.
     starting: Mutex<()>,
     libraries: Mutex<Option<Vec<Library>>>,
@@ -120,8 +131,10 @@ impl App {
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             let owner = me.clone();
             let discord = Discord::new(Arc::new(move |title| owner.upgrade()?.jellyfin().ok()?.public_poster(title)));
+            let tell = emit.clone();
+            let updates = Updates::new(setup.updates.take(), setup.cache.join("update"), http.clone(), Box::new(move || tell("updates", Value::Null)));
             Self {
-                reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(jellyfin), outbox, anilist, discord, emit,
+                updates, restart: AtomicBool::new(false), reporter: Reporter::new(outbox.clone()), setup, http, vault, saved: Mutex::new(saved), jellyfin: Mutex::new(jellyfin), outbox, anilist, discord, emit,
                 playback: OnceLock::new(), starting: Mutex::new(()), libraries: Mutex::new(None), problems: Mutex::new(problems), me: me.clone(),
             }
         });
@@ -144,6 +157,19 @@ impl App {
                 }
             })
             .expect("a thread");
+        if app.updates.supported() {
+            let owner = Arc::downgrade(&app);
+            std::thread::Builder::new()
+                .name("updates".into())
+                .spawn(move || {
+                    while let Some(app) = owner.upgrade() {
+                        app.updates.check(app.settings().updates);
+                        drop(app);
+                        std::thread::sleep(CHECK_EVERY);
+                    }
+                })
+                .expect("a thread");
+        }
         app
     }
 
@@ -338,6 +364,11 @@ impl App {
         }
         self.reporter.settle(Duration::from_secs(4));
         self.discord.update(None);
+    }
+
+    /// What to open now that this one is closing, if someone asked for that.
+    pub fn opens_next(&self) -> Option<&Path> {
+        self.updates.program().filter(|_| self.restart.load(Ordering::Acquire))
     }
 
     fn clear_art(&self) {
@@ -572,6 +603,15 @@ impl App {
             }
             "disconnect-anilist" => {
                 self.anilist.disconnect();
+                Ok(Value::Null)
+            }
+            "updates" => Ok(self.updates.status()),
+            "check-updates" => {
+                self.updates.check(args["install"] == true || self.settings().updates);
+                Ok(self.updates.status())
+            }
+            "restart" => {
+                self.restart.store(true, Ordering::Release);
                 Ok(Value::Null)
             }
             "about" => Ok(json!({ "version": env!("CARGO_PKG_VERSION"), "mpv": self.playback().and_then(|player| player.mpv.get("mpv-version")) })),

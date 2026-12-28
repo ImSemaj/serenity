@@ -22,6 +22,12 @@ GitHub runs the tests and builds the app on every pull request, and checks that 
 tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 ```
 
+## Put out a new version
+
+Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
+
+It has to stay a pre-release for now. Version 1 looks for its updates in the same list, and only skips pre-releases.
+
 ## Where things are
 
 | Place | Holds |
@@ -32,6 +38,7 @@ tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 | `core/src/outbox.rs` | Keeps your place safe while the server is down |
 | `core/src/vault.rs` | Keeps sign-ins in the system's password store, and nowhere else |
 | `core/src/files.rs` | Saves files so a crash or a damaged one can't lose them |
+| `core/src/updates.rs` | Finds, checks and installs new versions |
 | `core/src/tracks.rs` | Decides which audio and subtitles play |
 | `core/src/report.rs` | Playback reports, without titles, addresses or accounts |
 | `core/tests/reliability.rs` | A test for each way version 1.6 could lose or misstate your place |

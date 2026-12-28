@@ -20,6 +20,7 @@ pub mod settings;
 pub mod shade;
 pub mod tracks;
 pub mod types;
+pub mod updates;
 pub mod vault;
 
 use std::sync::{Mutex, MutexGuard};

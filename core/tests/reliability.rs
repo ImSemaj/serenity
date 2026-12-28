@@ -60,7 +60,7 @@ impl Desk {
     fn open_with(data: &PathBuf, store: Store) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
         let seen = events.clone();
-        let setup = Setup { data: data.clone(), cache: data.join("cache"), mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, store, report_every: Duration::from_secs(1) };
+        let setup = Setup { data: data.clone(), cache: data.join("cache"), mpv_options: vec![("vo", "null"), ("ao", "null")], mpv_log: None, store, report_every: Duration::from_secs(1), updates: None };
         let app = App::open(setup, Arc::new(move |name, details| seen.lock().unwrap().push((name.into(), details))));
         app.start_player().unwrap();
         app.playback().unwrap().surface_ready();
