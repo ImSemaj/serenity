@@ -583,8 +583,9 @@ impl App {
             "suggest" => {
                 let jellyfin = self.jellyfin()?;
                 let settings = self.settings().tidy(Some(&self.libraries(&jellyfin, false)?));
-                value(home::suggest(&jellyfin, &settings.libraries, args["minutes"].as_i64().unwrap_or(0).clamp(0, 1000))?)
+                value(home::suggest(&jellyfin, &settings.libraries, args["minutes"].as_i64().unwrap_or(0).clamp(0, 1000), &arg(args, "among").unwrap_or_default())?)
             }
+            "all-collections" => value(self.jellyfin()?.all_collections()?),
             "change-shelf" => self.change_shelf(args),
             "hidden" => {
                 let mut hidden: Vec<(String, Hidden)> = self.shelf(&*self.jellyfin()?).hidden.into_iter().collect();

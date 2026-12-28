@@ -99,12 +99,65 @@ pub struct Suggestion {
     pub title: Title,
     /// What's left to watch. 0 when it isn't known, or for a whole show.
     pub left_ms: i64,
-    /// "started", "next" or "new".
+    /// "started", "next", "new" or "again".
     pub why: &'static str,
 }
 
+/// How long ago "a while" is.
+const A_WHILE: i64 = 183 * 86_400_000;
+
+/// Where suggestions come from.
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Among {
+    #[default]
+    Anything,
+    /// Finished, but not lately.
+    Again,
+    Collection(String),
+}
+
 /// Something to watch, in the time there is. 0 minutes means there's no hurry.
-pub fn suggest(jellyfin: &Jellyfin, libraries: &[LibrarySettings], minutes: i64) -> Result<Vec<Suggestion>> {
+pub fn suggest(jellyfin: &Jellyfin, libraries: &[LibrarySettings], minutes: i64, among: &Among) -> Result<Vec<Suggestion>> {
+    let titles = match among {
+        Among::Anything => return anything(jellyfin, libraries, minutes),
+        Among::Again => {
+            let since = now_ms() - A_WHILE;
+            let mut titles = pool(jellyfin, libraries, "sortBy=Random&isPlayed=true&limit=300")?;
+            titles.retain(|title| title.last_played < since);
+            // Jellyfin doesn't say when a whole show was last watched, so its episodes have to.
+            if titles.iter().any(|title| title.kind == Kind::Series) {
+                let recent = jellyfin.shows_watched_since(since)?;
+                titles.retain(|title| !recent.contains(&title.id));
+            }
+            titles
+        }
+        Among::Collection(id) => {
+            let mut titles = jellyfin.in_collection(id)?;
+            // What you haven't seen, unless you've seen all of it.
+            if titles.iter().any(|title| !title.watched) {
+                titles.retain(|title| !title.watched);
+            }
+            titles
+        }
+    };
+    let mut fitting: Vec<Suggestion> = titles
+        .into_iter()
+        .filter(|title| title.images.backdrop.is_some())
+        .map(|title| Suggestion {
+            // How long a whole show takes doesn't say much.
+            left_ms: if title.kind == Kind::Movie { title.runtime_ms - title.resume_ms } else { 0 },
+            why: if title.resume_ms > 0 { "started" } else if title.watched { "again" } else { "new" },
+            title,
+        })
+        .filter(|each| minutes == 0 || each.left_ms > 0 && each.left_ms <= minutes * 60_000)
+        .collect();
+    shuffle(&mut fitting);
+    fitting.truncate(12);
+    Ok(fitting)
+}
+
+fn anything(jellyfin: &Jellyfin, libraries: &[LibrarySettings], minutes: i64) -> Result<Vec<Suggestion>> {
     let budget = minutes * 60_000;
     if budget == 0 {
         let mut titles = pool(jellyfin, libraries, "sortBy=Random&isPlayed=false&limit=12")?;

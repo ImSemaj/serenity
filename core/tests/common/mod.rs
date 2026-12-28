@@ -33,6 +33,8 @@ pub struct State {
     /// Holds back the next stop report for this long.
     pub slow_stop: Option<Duration>,
     pub segments: Vec<(&'static str, i64, i64)>,
+    /// Gives everything a wide picture.
+    pub pictures: bool,
 }
 
 pub struct Fake {
@@ -85,6 +87,7 @@ fn item(id: &str, state: &State) -> Option<Value> {
     let mut item = match id {
         "film" => json!({ "Type": "Movie", "Name": "Harrow Pass", "ProductionYear": 2024, "ProviderIds": { "AniList": "9" } }),
         "other" => json!({ "Type": "Movie", "Name": "Other", "ProductionYear": 2020 }),
+        "set" => json!({ "Type": "BoxSet", "Name": "Harrow Collection" }),
         "show" => json!({ "Type": "Series", "Name": "Lantern Tide", "ProviderIds": { "Tvdb": "7" } }),
         _ => {
             let number: i64 = id.strip_prefix("ep")?.parse().ok()?;
@@ -94,6 +97,9 @@ fn item(id: &str, state: &State) -> Option<Value> {
     item["Id"] = json!(id);
     item["RunTimeTicks"] = json!(300_000_000i64);
     item["UserData"] = user;
+    if state.pictures {
+        item["BackdropImageTags"] = json!(["picture"]);
+    }
     item["MediaSources"] = json!([{ "Id": "source", "MediaStreams": streams() }]);
     Some(item)
 }
@@ -193,7 +199,11 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) -> Option<()> {
     } else if part("/Shows/", "/Episodes").is_some() {
         json!({ "Items": episodes(&guard) })
     } else if path == "/Items" {
-        let found: Vec<Value> = if url.contains("isPlayed=true") { episodes(&guard).into_iter().filter(|item| item["UserData"]["Played"] == true).collect() } else { vec![item("film", &guard).unwrap(), item("show", &guard).unwrap()] };
+        let named = |ids: &[&str]| ids.iter().filter_map(|id| item(id, &guard)).collect::<Vec<_>>();
+        let mut found = if url.contains("=BoxSet") { named(&["set"]) } else if url.contains("parentId=set&") { named(&["film", "other"]) } else if url.contains("=Episode") { episodes(&guard) } else { named(&["film", "show"]) };
+        if url.contains("isPlayed=true") {
+            found.retain(|item| item["UserData"]["Played"] == true);
+        }
         json!({ "Items": found, "TotalRecordCount": 2 })
     } else if let Some(id) = part("/Items/", "/Ancestors") {
         json!([{ "Id": if id == "film" { "lib-movies" } else { "lib-anime" }, "Type": "CollectionFolder", "Name": if id == "film" { "Movies" } else { "Anime" } }])

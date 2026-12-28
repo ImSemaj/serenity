@@ -12,6 +12,7 @@ function clock(ms) {
     return hours ? hours + ":" + pad(mins) + ":" + pad(seconds) : mins + ":" + pad(seconds)
 }
 function timeOfDay(at) { return Qt.formatTime(new Date(at), Qt.locale().timeFormat(1).replace(/:ss/, "")) }
+function month(at) { return Qt.formatDate(new Date(at), "MMMM yyyy") }
 function nameOf(title) { return title.kind === "Episode" ? title.show : title.name }
 function group(title) { return title.showId || title.id }
 /* An episode's own picture comes first, because that's where custom title cards are. */

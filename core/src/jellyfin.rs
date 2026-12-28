@@ -10,6 +10,7 @@ use crate::types::{Code, Collection, Credit, Details, Friendly, Kind, Library, P
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -231,6 +232,20 @@ impl Jellyfin {
         self.titles("/Items", "recursive=true&includeItemTypes=Episode&isPlayed=true&sortBy=DatePlayed&sortOrder=Descending&limit=200&enableImages=false")
     }
 
+    /// Every show with an episode you watched after this, however many episodes that takes.
+    pub fn shows_watched_since(&self, since: i64) -> Result<HashSet<String>> {
+        let (mut shows, mut start) = (HashSet::new(), 0);
+        loop {
+            let page = self.titles("/Items", &format!("recursive=true&includeItemTypes=Episode&isPlayed=true&sortBy=DatePlayed&sortOrder=Descending&startIndex={start}&limit=500&enableImages=false"))?;
+            let recent = page.iter().filter(|episode| episode.last_played >= since);
+            shows.extend(recent.filter_map(|episode| episode.show_id.clone()));
+            start += page.len();
+            if page.len() < 500 || page.last().is_none_or(|episode| episode.last_played < since) {
+                return Ok(shows);
+            }
+        }
+    }
+
     pub fn newest(&self, library: &str) -> Result<Vec<Title>> {
         self.titles("/Items", &format!("{TITLES}&parentId={}&sortBy=DateLastContentAdded,DateCreated&sortOrder=Descending&limit=20", encode(library)))
     }
@@ -355,6 +370,16 @@ impl Jellyfin {
             })
             .filter(|set| !set.titles.is_empty())
             .collect())
+    }
+
+    pub fn all_collections(&self) -> Result<Vec<Library>> {
+        let sets = self.titles("/Items", "recursive=true&includeItemTypes=BoxSet&sortBy=SortName&enableImages=false")?;
+        Ok(sets.into_iter().map(|set| Library { id: set.id, name: set.name }).collect())
+    }
+
+    /// The movies and shows in a collection.
+    pub fn in_collection(&self, id: &str) -> Result<Vec<Title>> {
+        Ok(self.titles("/Items", &format!("parentId={}&collapseBoxSetItems=false", encode(id)))?.into_iter().filter(|title| title.kind != Kind::Episode).collect())
     }
 
     pub fn episode_after(&self, title: &Title) -> Result<Option<Title>> {
