@@ -175,8 +175,16 @@ mod mpris {
                         }
                     }
                     Update::Picture(id, picture) => {
-                        lock(state).picture = Some((id, picture));
-                        if let Some(line) = &line {
+                        // A slow one for the last title mustn't take the place of this one's.
+                        let wanted = {
+                            let mut state = lock(state);
+                            let wanted = state.now.as_ref().is_some_and(|now| now.item.id == id);
+                            if wanted {
+                                state.picture = Some((id, picture));
+                            }
+                            wanted
+                        };
+                        if let Some(line) = line.as_ref().filter(|_| wanted) {
                             tell(line, state, &["Metadata"]);
                         }
                     }
