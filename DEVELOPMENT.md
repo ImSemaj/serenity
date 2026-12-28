@@ -14,7 +14,7 @@ npm run dev
 | `npm run dist:win` | Builds the Windows installer into `dist/` |
 | `npm run dist:linux` | Builds the Linux AppImage into `dist/` |
 
-Every push to `main` builds both on GitHub, opens each one to check it starts, and keeps them for a few days.
+Every push to `main`, and every pull request that changes more than the docs, is tested and built for both on GitHub. Each build is opened to check it starts, and kept for a few days.
 
 ## Put out a new version
 
