@@ -174,6 +174,19 @@ fn a_bad_download_or_one_that_does_not_run_changes_nothing() {
 }
 
 #[test]
+fn an_install_that_fails_halfway_keeps_the_old_one() {
+    let pc = Pc::new();
+    let package = pc.package("#!/bin/sh\necho Serenity 99.0.0\n");
+    let server = GitHub::start(package.clone());
+    server.release("99.0.0", &package);
+    // A folder where the menu entry goes, so that can't be written.
+    fs::create_dir_all(pc.home.join(".local/share/applications/serenity-rust.desktop")).unwrap();
+    let app = pc.open(&server, pc.installed());
+    assert!(until(&app, "failed")["problem"].as_str().unwrap().contains("couldn’t be installed"));
+    assert_eq!(fs::read_to_string(pc.installed()).unwrap(), OLD);
+}
+
+#[test]
 fn leaves_other_copies_alone() {
     let pc = Pc::new();
     let server = GitHub::start(Vec::new());
