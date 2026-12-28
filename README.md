@@ -8,7 +8,6 @@ This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](htt
 
 - A Windows build
 - The small preview of Home in Settings
-- Media keys and the desktop's own playback controls
 - User scripts from mpv. Shaders and other settings in `mpv.conf` are used
 
 ## Try it

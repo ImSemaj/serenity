@@ -11,6 +11,7 @@ pub mod genres;
 pub mod home;
 pub mod http;
 pub mod jellyfin;
+pub mod media;
 pub mod media_file;
 pub mod mpv;
 pub mod outbox;

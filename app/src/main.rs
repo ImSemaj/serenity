@@ -137,6 +137,7 @@ fn main() {
         mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
         store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
         report_every: Duration::from_secs(10),
+        media_keys: true,
         // Asked now, because Linux gives another answer once an update has replaced the file.
         updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home }),
     };
