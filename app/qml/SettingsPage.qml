@@ -10,6 +10,7 @@ Page {
     property string codeProblem
     property var hidden: []
     property var sessions: ({})
+    readonly property var home: app.homePage()
     readonly property var libraries: app.settings.libraries
     readonly property var rowNames: ({ watching: "Continue watching", recent: "Recently added", pick: "Can’t decide?" })
     readonly property var languages: [["eng", "English"], ["fre", "French"], ["jpn", "Japanese"], ["kor", "Korean"]]
@@ -28,6 +29,10 @@ Page {
 
     T { x: Theme.edge; text: "Settings"; font.pixelSize: Theme.fluid(32, 0.02 * Theme.width, 56); font.weight: Font.DemiBold; bottomPadding: 28 }
     Row {
+        id: body
+        // What the tabs leave, and whether a preview fits next to the settings.
+        readonly property real rest: width - tabs.width - spacing
+        readonly property bool previewing: (page.tab === "Home" || page.tab === "Appearance") && rest - spacing >= 1020 && page.home !== null
         x: Theme.edge
         width: page.width - 2 * Theme.edge
         spacing: Theme.fluid(28, 0.03 * Theme.width, 100)
@@ -50,7 +55,19 @@ Page {
                 }
             }
         }
-        Loader { width: Math.min(980, parent.width - tabs.width - parent.spacing); sourceComponent: ({ Home: home, Appearance: appearance, Playback: playback, Accounts: accounts, App: program })[page.tab] }
+        Loader { id: options; width: Math.min(980, body.previewing ? 0.56 * (body.rest - body.spacing) : body.rest); sourceComponent: ({ Home: home, Appearance: appearance, Playback: playback, Accounts: accounts, App: program })[page.tab] }
+        Item {
+            visible: body.previewing
+            width: Math.min(1100, body.rest - body.spacing - options.width)
+            height: options.height
+            HomePreview {
+                width: parent.width
+                home: body.previewing ? page.home : null
+                most: page.height - Math.max(84, body.y - page.contentY) - 24
+                // Stays in view while the settings scroll by.
+                y: Math.max(0, Math.min(page.contentY - body.y + 84, parent.height - height))
+            }
+        }
     }
 
     Component {

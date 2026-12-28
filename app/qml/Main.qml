@@ -37,6 +37,8 @@ Window {
 
     // Pages
     function go(screen) { screen.key = ++serial; trail = screen.at === "home" ? [trail.length && trail[0].at === "home" ? trail[0] : screen] : trail.concat([screen]) }
+    /* Always the first one, and it stays loaded behind the others. */
+    function homePage() { const first = pages.itemAt(0); return first && first.spec && first.spec.at === "home" ? first.item : null }
     function back() { if (trail.length > 1) { trail = trail.slice(0, -1); content.forceActiveFocus() } }
     function open(title) { const id = title.kind === "Episode" ? title.showId || title.id : title.id; go({ at: "details", id, title }) }
     function openEpisode(title) { go({ at: "details", id: title.id, title }) }
