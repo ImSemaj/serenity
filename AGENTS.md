@@ -12,7 +12,7 @@ A Jellyfin desktop app for Windows and Linux that plays everything through mpv. 
 
 ## Before you finish a change
 
-- Run `npm run typecheck` and `npm test`. The tests need mpv installed. GitHub only runs them after a merge to `main`, not on pull requests.
+- Run `npm run typecheck` and `npm test`. The tests need mpv installed.
 - A bug fix comes with a test that fails without it. `test/fake-jellyfin.ts` stands in for a server.
 - Update `README.md` or `DEVELOPMENT.md` when something they describe changes.
 
