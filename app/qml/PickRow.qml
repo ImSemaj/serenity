@@ -4,7 +4,8 @@ import "words.js" as Words
 /* Can't decide? Something to watch, in the time there is. */
 Item {
     id: pick
-    readonly property bool filled: choice !== null || minutes > 0 || among !== "anything"
+    /* Also without a suggestion, because the choices above it can still find one. */
+    property bool filled: false
     property real above: Theme.fluid(32, 0.026 * Theme.width, 84)
     property var suggestions: []
     property int minutes: 0
@@ -26,7 +27,7 @@ Item {
             if (mine !== pick.round) return
             pick.looking = false
             pick.at = 0
-            if (answer.ok) pick.suggestions = answer.value
+            if (answer.ok) { pick.suggestions = answer.value; pick.filled = true }
         })
     }
     Component.onCompleted: { look(); app.ask("all-collections", {}, answer => { if (answer.ok) pick.collections = answer.value }) }
@@ -74,7 +75,7 @@ Item {
                     onChosen: among => { pick.among = among; pick.look() }
                 }
             }
-            T { width: parent.width; text: pick.title ? (pick.title.kind === "Episode" ? pick.title.show : pick.title.name) : pick.looking ? "Looking…" : pick.minutes > 0 ? "Nothing fits in " + Words.minutes(pick.minutes * 60000) + "." : pick.among === "again" ? "Nothing you finished over six months ago." : "Nothing in this collection."; font.pixelSize: Theme.fluid(28, 0.02 * Theme.width, 68); font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2 }
+            T { width: parent.width; text: pick.title ? (pick.title.kind === "Episode" ? pick.title.show : pick.title.name) : pick.looking ? "Looking…" : pick.minutes > 0 ? "Nothing fits in " + Words.minutes(pick.minutes * 60000) + "." : pick.among === "again" ? "Nothing you finished over six months ago." : pick.among === "anything" ? "Nothing new to suggest." : "Nothing in this collection."; font.pixelSize: Theme.fluid(28, 0.02 * Theme.width, 68); font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2 }
             T {
                 visible: text !== ""
                 color: Qt.rgba(1, 1, 1, 0.9)
