@@ -112,24 +112,47 @@ double Core::refreshRate(QWindow *window) const {
 }
 
 #ifdef Q_OS_WIN
-/** Windows makes a maximized window reach past the screen by the width of its frame. This keeps what's drawn on the screen. */
+/**
+ * Decides which part of the window is drawn on.
+ *
+ * Windows makes a maximized window reach past the screen by the width of its frame, so that part is left out.
+ *
+ * When OpenGL covers a whole screen, graphics drivers take that screen over. With HDR on, that switches it to another mode and back:
+ * black for seconds, each time. So the last row of pixels is never part of it, and stays black.
+ */
 class Frame : public QAbstractNativeEventFilter {
 public:
     explicit Frame(HWND window) : window(window) {}
     bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override {
         const auto *asked = static_cast<MSG *>(message);
-        if (asked->message != WM_NCCALCSIZE || !asked->wParam || asked->hwnd != window || !IsZoomed(window)) return false;
-        RECT &area = reinterpret_cast<NCCALCSIZE_PARAMS *>(asked->lParam)->rgrc[0];
-        MONITORINFO screen{};
-        screen.cbSize = sizeof(screen);
-        if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) return false;
-        area = screen.rcWork;
-        *result = 0;
-        return true;
+        if (asked->hwnd != window) return false;
+        if (asked->message == WM_NCCALCSIZE && asked->wParam) {
+            RECT &area = reinterpret_cast<NCCALCSIZE_PARAMS *>(asked->lParam)->rgrc[0];
+            MONITORINFO screen{};
+            screen.cbSize = sizeof(screen);
+            if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) return false;
+            if (IsZoomed(window)) area = screen.rcWork;
+            covers = EqualRect(&area, &screen.rcMonitor);
+            if (covers) area.bottom -= 1;
+            *result = 0;
+            return true;
+        }
+        if (asked->message == WM_NCPAINT && covers) {
+            RECT all;
+            GetWindowRect(window, &all);
+            const RECT row{0, all.bottom - all.top - 1, all.right - all.left, all.bottom - all.top};
+            const HDC paint = GetWindowDC(window);
+            FillRect(paint, &row, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            ReleaseDC(window, paint);
+            *result = 0;
+            return true;
+        }
+        return false;
     }
 
 private:
     HWND window;
+    bool covers = false;
 };
 #endif
 
