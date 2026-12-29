@@ -31,6 +31,8 @@ Type: filesandordirs; Name: "{app}"
 [Files]
 Source: "..\target\serenity-rust\*"; DestDir: "{app}\new-setup"; Flags: ignoreversion recursesubdirs
 Source: "..\target\release\serenity-launcher.exe"; DestDir: "{app}"; DestName: "serenity-rust.exe"; Flags: ignoreversion
+; The launcher needs this part of Microsoft's runtime too, and doesn't look for it in the other folder.
+Source: "..\target\serenity-rust\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Serenity (Rust)"; Filename: "{app}\serenity-rust.exe"; AppUserModelID: "ImSemaj.SerenityRust"
