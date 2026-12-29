@@ -204,11 +204,14 @@ fn takes_away_older_versions_unless_they_are_open() {
     let server = GitHub::start(Vec::new());
     for version in ["1.1.0", "1.2.0", "3.0.0"] {
         program(&pc.version(version), Some(version));
+        fs::write(pc.version(version).with_file_name("button.txt"), "round").unwrap();
     }
+    fs::create_dir(pc.versions().join("old-0.9.0")).unwrap();
     let mut open = Command::new(pc.version("1.1.0")).arg("stay").spawn().unwrap();
-    let left = || ["1.0.0", "1.1.0", "1.2.0", "3.0.0", "unins000.exe"].into_iter().filter(|name| pc.versions().join(name).exists()).collect::<Vec<_>>();
+    let left = || ["old-0.9.0", "old-1.0.0", "old-1.1.0", "1.0.0", "1.1.0", "1.2.0", "3.0.0", "unins000.exe"].into_iter().filter(|name| pc.versions().join(name).exists()).collect::<Vec<_>>();
     until(&pc.open(&server, pc.version("1.2.0")), "current");
     assert_eq!(left(), ["1.1.0", "1.2.0", "3.0.0", "unins000.exe"]);
+    assert!(pc.version("1.1.0").with_file_name("button.txt").exists(), "it took a part of one that's open");
     open.kill().unwrap();
     open.wait().unwrap();
     until(&pc.open(&server, pc.version("1.2.0")), "current");

@@ -219,13 +219,19 @@ fn save(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Takes away versions from before this one. One that's still open stays until the next time.
+/// Takes away versions from before this one. All of one that's still open stays until the next time.
 fn forget_older(source: &Source) {
     let version = |path: &Path| Version::parse(path.file_name()?.to_str()?).ok();
     let (Some(folder), Some(this)) = (source.versions(), source.program.parent().and_then(version)) else { return };
     for other in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        if version(&other.path()).is_some_and(|other| other < this) {
-            let _ = std::fs::remove_dir_all(other.path());
+        let (name, path) = (other.file_name().to_string_lossy().into_owned(), other.path());
+        let aside = folder.join(format!("old-{name}"));
+        // Nobody can write to a program that's open.
+        let open = std::fs::File::options().write(true).open(path.join(PROGRAM)).is_err_and(|error| error.kind() != io::ErrorKind::NotFound);
+        if version(&path).is_some_and(|other| other < this) && !open && std::fs::rename(&path, &aside).is_ok() {
+            let _ = std::fs::remove_dir_all(aside);
+        } else if name.starts_with("old-") {
+            let _ = std::fs::remove_dir_all(path); // From a time when this was interrupted.
         }
     }
 }
