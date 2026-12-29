@@ -6,7 +6,7 @@ This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](htt
 
 ## Not here yet
 
-- On Windows: media keys, and updates that install themselves
+- On Windows: updates that install themselves
 - User scripts from mpv. Shaders and other settings in `mpv.conf` are used
 
 ## Try it

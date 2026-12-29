@@ -101,10 +101,14 @@ void Core::setGraphics(const QString &name) {
 }
 
 QString Core::desktop() const {
+#ifdef Q_OS_WIN
+    return QSysInfo::prettyProductName() + ", Qt " + qVersion();
+#else
     const QString name = qEnvironmentVariable("XDG_CURRENT_DESKTOP"), version = qEnvironmentVariable("KDE_SESSION_VERSION");
-    QStringList parts{name + (name == "KDE" && !version.isEmpty() ? " Plasma " + version : QString()), QGuiApplication::platformName(), QStringLiteral("Qt ") + qVersion()};
+    QStringList parts{QSysInfo::kernelType(), name + (name == "KDE" && !version.isEmpty() ? " Plasma " + version : QString()), QGuiApplication::platformName(), QStringLiteral("Qt ") + qVersion()};
     parts.removeAll(QString());
     return parts.join(", ");
+#endif
 }
 
 double Core::refreshRate(QWindow *window) const {
