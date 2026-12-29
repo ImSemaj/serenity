@@ -23,9 +23,19 @@ fn c(text: String) -> CString {
     CString::new(text.replace('\0', "")).unwrap_or_default()
 }
 
+/// A folder of its own, so the Electron version's settings are never touched.
 fn folder(variable: &str, usual: &str) -> PathBuf {
-    let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA") } else { std::env::var_os(variable) };
-    base.filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(usual))
+    std::env::var_os(variable).filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(usual)).join("serenity-rust")
+}
+
+/// Where settings go, and then what can be thrown away. Windows keeps both kinds in one place.
+fn folders() -> (PathBuf, PathBuf) {
+    let together = |data: PathBuf| (data.clone(), data.join("cache"));
+    match std::env::var_os("SERENITY_DATA") {
+        Some(data) => together(data.into()),
+        None if cfg!(windows) => together(folder("LOCALAPPDATA", "AppData/Local")),
+        None => (folder("XDG_CONFIG_HOME", ".config"), folder("XDG_CACHE_HOME", ".cache")),
+    }
 }
 
 fn answer((method, args, id): Job) {
@@ -127,13 +137,11 @@ fn main() {
         }
         mallopt(-8, 2); // M_ARENA_MAX
     }
-    // Its own folders, so the Electron version's settings are never touched.
-    let data = std::env::var_os("SERENITY_DATA").map(PathBuf::from);
-    let cache = data.as_ref().map_or_else(|| folder("XDG_CACHE_HOME", ".cache").join("serenity-rust"), |data| data.join("cache"));
+    let (data, cache) = folders();
     let setup = Setup {
         mpv_log: std::env::var_os("SERENITY_MPV_LOG").map(|_| cache.join("mpv.log")),
         cache,
-        data: data.unwrap_or_else(|| folder("XDG_CONFIG_HOME", ".config").join("serenity-rust")),
+        data,
         mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
         store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
         report_every: Duration::from_secs(10),

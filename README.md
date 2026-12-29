@@ -1,15 +1,27 @@
 # Serenity
 
-A clean Jellyfin desktop app for Linux. Video plays through mpv inside Serenity's own window, so files play as they are and styled anime subtitles look right.
+A clean Jellyfin desktop app for Linux and Windows. Video plays through mpv inside Serenity's own window, so files play as they are and styled anime subtitles look right.
 
-This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](https://github.com/ImSemaj/serenity/tree/main) is the one to install, and it also runs on Windows.
+This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](https://github.com/ImSemaj/serenity/tree/main) is the one to install.
 
 ## Not here yet
 
-- A Windows build
+- On Windows: media keys, and updates that install themselves
 - User scripts from mpv. Shaders and other settings in `mpv.conf` are used
 
 ## Try it
+
+You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Skipper](https://github.com/intro-skipper/intro-skipper) plugin on the server.
+
+Version 2 keeps its own settings, so version 1 keeps working beside it.
+
+### Windows
+
+Download `serenity-rust-setup.exe` from the newest 2.0 version in [Releases](https://github.com/ImSemaj/serenity/releases) that has one, and run it. mpv is included. Windows warns that it doesn't know the publisher, because the installer isn't signed: choose **More info**, then **Run anyway**.
+
+It's in the Start menu as **Serenity (Rust)**.
+
+### Linux
 
 Install mpv and Qt from your package manager. On CachyOS:
 
@@ -23,16 +35,14 @@ Then download `serenity-rust.tar.gz` from the newest 2.0 version in [Releases](h
 tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 ```
 
-It's in your app menu as **Serenity (Rust)**, and installs new versions by itself, if you let it. It keeps its own settings in `~/.config/serenity-rust`, so version 1 keeps working beside it.
+It's in your app menu as **Serenity (Rust)**, and installs new versions by itself, if you let it.
 
 To build it yourself, see [DEVELOPMENT.md](DEVELOPMENT.md).
-
-You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Skipper](https://github.com/intro-skipper/intro-skipper) plugin on the server.
 
 ## Privacy
 
 - Your password is never saved. It's only sent without encryption on a home network, or if you type an address starting with `http://` and the server doesn't offer `https`.
-- Your sign-ins are encrypted by KWallet or GNOME Keyring. Without either of those, Serenity doesn't save them and asks you to sign in each time.
+- Your sign-ins are encrypted by KWallet, GNOME Keyring or Windows Credential Manager. Without one of those, Serenity doesn't save them and asks you to sign in each time.
 - Serenity talks to your Jellyfin server and GitHub, plus AniList and Discord if you use them. There's no tracking.
 
 ## Credits
