@@ -297,12 +297,15 @@ impl Worker {
         }
     }
 
+    /// Keeps the latest numbers. A file can end before its event arrives here, and mpv forgets them one by one while it closes.
+    /// So once some are missing that were there before, the ones from before are the ones to keep.
     fn look(&mut self) {
         let numbers = measure(&self.mpv);
-        // The file can end before its event arrives here, and by then mpv has forgotten all of it.
-        let still_open = self.mpv.get("path").is_some();
-        if let Some(current) = self.current.as_mut().filter(|_| still_open) {
-            current.seen = Some((numbers, Instant::now()));
+        if let Some(current) = self.current.as_mut() {
+            let gone = |(before, _): &(Value, Instant)| ["width", "video", "audio"].iter().any(|name| numbers[name].is_null() && !before[name].is_null());
+            if !current.seen.as_ref().is_some_and(gone) {
+                current.seen = Some((numbers, Instant::now()));
+            }
         }
     }
 
@@ -623,11 +626,12 @@ impl Worker {
     }
 
     fn finish_with(&mut self, problem: Option<&str>, following: bool, error: Option<String>) {
+        if self.current.as_ref().is_some_and(|current| current.started) {
+            self.look();
+        }
         let Some(current) = self.current.take() else { return };
         let (jellyfin, title, progress) = (current.start.jellyfin.clone(), current.start.title.clone(), progress_of(&current));
-        // Once a file has ended, mpv has nothing left to say about it.
-        let still_open = self.mpv.get("path").is_some() && current.started;
-        let mut numbers = current.seen.as_ref().filter(|_| !still_open).map_or_else(|| measure(&self.mpv), |(numbers, _)| numbers.clone());
+        let mut numbers = current.seen.as_ref().map_or_else(|| measure(&self.mpv), |(numbers, _)| numbers.clone());
         let how = if is_finished(progress.position_ms, current.duration_ms, &current.segments) { "Watched to the end" } else { "Stopped by you" };
         for (name, value) in [("live", json!(false)), ("problem", json!(problem)), ("how", json!(problem.is_none().then_some(how))), ("reason", json!(error)), ("positionMs", json!(progress.position_ms)), ("durationMs", json!(current.duration_ms)), ("began", json!(current.began)), ("at", json!(now_ms())), ("loaded", json!(current.loaded))] {
             numbers[name] = value;
