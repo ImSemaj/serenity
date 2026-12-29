@@ -1,16 +1,21 @@
 //! Finds new versions on GitHub and puts them in place. The one that's open keeps running until it's closed.
+//! On Windows every version has a folder of its own, named after it, and the launcher next to them opens the newest.
 use crate::http::Http;
 use crate::lock;
 use crate::types::{Friendly, Result};
 use semver::Version;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, TryLockError};
 use std::time::Duration;
 
-const PACKAGE: &str = "serenity-rust.tar.gz";
+const PACKAGE: &str = if cfg!(windows) { "serenity-rust-windows.tar.gz" } else { "serenity-rust.tar.gz" };
+
+/// The program inside a package. On Windows, the launcher has the same name.
+const PROGRAM: &str = if cfg!(windows) { "serenity-rust.exe" } else { "bin/serenity" };
 
 /// Where versions come from, and which copy to replace.
 pub struct Source {
@@ -19,6 +24,15 @@ pub struct Source {
     /// The program that's running.
     pub program: PathBuf,
     pub home: PathBuf,
+    /// The key in the registry where Windows lists what's installed.
+    pub listed: Option<&'static str>,
+}
+
+impl Source {
+    /// On Windows, the folder that has a folder for every version, and the launcher.
+    fn versions(&self) -> Option<&Path> {
+        self.program.parent()?.parent()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +42,7 @@ enum State {
     Current,
     Available(Version),
     Installing(Version),
-    /// In place, and open after a restart.
+    /// Open after a restart.
     Installed(Version),
     Failed(String),
 }
@@ -49,9 +63,12 @@ pub struct Updates {
 }
 
 impl Updates {
-    /// Only the copy that install.sh made can be replaced. Not one that's being worked on, or one from a package.
+    /// Only the copy that install.sh or the installer made can be replaced. Not one that's being worked on, or one from a package.
     pub fn new(source: Option<Source>, folder: PathBuf, http: Http, changed: Box<dyn Fn() + Send + Sync>) -> Self {
-        let source = source.filter(|source| cfg!(target_os = "linux") && source.home.join(".local/bin/serenity-rust").canonicalize().is_ok_and(|installed| installed == source.program));
+        let source = source.filter(|source| {
+            // The installer for Windows leaves its own uninstaller there.
+            if cfg!(windows) { source.versions().is_some_and(|folder| folder.join("unins000.exe").exists()) } else { source.home.join(".local/bin/serenity-rust").canonicalize().is_ok_and(|installed| installed == source.program) }
+        });
         Self { source, folder, http, state: Mutex::new(State::Idle), working: Mutex::new(()), changed }
     }
 
@@ -60,8 +77,9 @@ impl Updates {
     }
 
     /// The program to open after a restart, once a new version is in place.
-    pub fn program(&self) -> Option<&Path> {
-        self.source.as_ref().map(|source| source.program.as_path())
+    pub fn program(&self) -> Option<PathBuf> {
+        let source = self.source.as_ref()?;
+        if cfg!(windows) { Some(source.versions()?.join(PROGRAM)) } else { Some(source.program.clone()) }
     }
 
     pub fn status(&self) -> Value {
@@ -92,6 +110,9 @@ impl Updates {
             Ok(turn) => turn,
         };
         let before = lock(&self.state).clone();
+        if cfg!(windows) && before == State::Idle {
+            forget_older(source);
+        }
         // One that's waiting for a restart counts as the version that's here.
         let here = match &before {
             State::Installed(version) => version.clone(),
@@ -145,19 +166,73 @@ impl Updates {
         std::fs::create_dir_all(&self.folder).map_err(failed)?;
         let file = self.folder.join(PACKAGE);
         std::fs::write(&file, package).map_err(failed)?;
-        let done = |command: &mut Command| command.output().is_ok_and(|output| output.status.success());
-        if !done(Command::new("tar").arg("-xzf").arg(&file).arg("-C").arg(&self.folder)) {
-            return Err(failed(std::io::ErrorKind::Other.into()));
+        let done = |command: &mut Command| quiet(command).output().is_ok_and(|output| output.status.success());
+        // Not whichever tar comes first on Windows, because others don't understand its paths.
+        let tar = std::env::var_os("SystemRoot").filter(|_| cfg!(windows)).map_or_else(|| "tar".into(), |system| Path::new(&system).join("System32").join("tar.exe"));
+        if !done(Command::new(tar).arg("-xzf").arg(&file).arg("-C").arg(&self.folder)) {
+            return Err(failed(io::ErrorKind::Other.into()));
         }
         // It may need something newer than this PC has, and then it wouldn't open.
         let unpacked = self.folder.join("serenity-rust");
-        let runs = Command::new(unpacked.join("bin/serenity")).arg("--version").output().is_ok_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == format!("Serenity {version}"));
+        let program = unpacked.join(PROGRAM);
+        let runs = quiet(Command::new(program).arg("--version")).output().is_ok_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == format!("Serenity {version}"));
         if !runs {
             return Err(Friendly::new(format!("Version {version} doesn’t run on this PC yet, so it wasn’t installed. Update your system, then try again.")));
         }
+        if cfg!(windows) {
+            let place = source.versions().unwrap_or(&source.home).join(version.to_string());
+            add(&unpacked, &place).map_err(failed)?;
+            if let Some(key) = source.listed {
+                done(Command::new("reg").args(["add", key, "/v", "DisplayVersion", "/d", &version.to_string(), "/f"]));
+            }
+            return Ok(());
+        }
         if !done(Command::new(unpacked.join("install.sh")).env("HOME", &source.home)) {
-            return Err(failed(std::io::ErrorKind::Other.into()));
+            return Err(failed(io::ErrorKind::Other.into()));
         }
         Ok(())
     }
+}
+
+/// Adds a version next to the others. It's either there completely or not at all, whatever happens to the PC.
+fn add(unpacked: &Path, place: &Path) -> io::Result<()> {
+    if place.is_dir() {
+        return Ok(());
+    }
+    // Everything in it is really on disk before it counts.
+    save(unpacked)?;
+    // Virus scanners look at new files, and hold on to them for a moment.
+    for _ in 0..20 {
+        if std::fs::rename(unpacked, place).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::fs::rename(unpacked, place)
+}
+
+fn save(folder: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() { save(&path)? } else { std::fs::File::options().write(true).open(path)?.sync_all()? }
+    }
+    Ok(())
+}
+
+/// Takes away versions from before this one. One that's still open stays until the next time.
+fn forget_older(source: &Source) {
+    let version = |path: &Path| Version::parse(path.file_name()?.to_str()?).ok();
+    let (Some(folder), Some(this)) = (source.versions(), source.program.parent().and_then(version)) else { return };
+    for other in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if version(&other.path()).is_some_and(|other| other < this) {
+            let _ = std::fs::remove_dir_all(other.path());
+        }
+    }
+}
+
+/// Without this, Windows shows an empty black window for as long as the command runs.
+fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000); // CREATE_NO_WINDOW
+    command
 }

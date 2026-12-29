@@ -6,7 +6,6 @@ This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](htt
 
 ## Not here yet
 
-- On Windows: updates that install themselves
 - User scripts from mpv. Shaders and other settings in `mpv.conf` are used
 
 ## Try it
@@ -19,7 +18,7 @@ Version 2 keeps its own settings, so version 1 keeps working beside it.
 
 Download `serenity-rust-setup.exe` from the newest 2.0 version in [Releases](https://github.com/ImSemaj/serenity/releases) that has one, and run it. mpv is included. Windows warns that it doesn't know the publisher, because the installer isn't signed: choose **More info**, then **Run anyway**.
 
-It's in the Start menu as **Serenity (Rust)**.
+It's in the Start menu as **Serenity (Rust)**, and installs new versions by itself, if you let it.
 
 ### Linux
 

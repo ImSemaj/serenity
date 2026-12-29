@@ -212,7 +212,7 @@ Page {
                 title: "Updates"
                 Option {
                     label: "Serenity " + (page.about.version || "")
-                    help: !updates.now.supported ? Qt.platform.os === "windows" ? "This one can’t update itself on Windows yet. New versions are on Serenity’s GitHub page." : "This copy can’t update itself. The one install.sh adds to your app menu can." : ({
+                    help: !updates.now.supported ? "This copy can’t update itself. " + (Qt.platform.os === "windows" ? "The one from the installer can." : "The one install.sh adds to your app menu can.") : ({
                         idle: "Not checked yet.",
                         checking: "Checking…",
                         current: "You have the newest version.",

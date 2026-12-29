@@ -1,4 +1,5 @@
 ; Installs what package.ps1 gathered, for one account and without an administrator. Version 1 keeps working beside it.
+; Every version has a folder of its own, and the launcher opens the newest. Updates add a folder, so AppId and DefaultDirName can't change.
 ; iscc /DVersion=2.0.0 windows\installer.iss
 [Setup]
 AppId={{6F0C3B52-6C0E-4D0B-9B57-2B1C6E3D9A41}
@@ -24,12 +25,16 @@ OutputDir=..\target
 OutputBaseFilename=serenity-rust-setup
 
 [InstallDelete]
-; Parts of an older Qt shouldn't stay behind next to a newer one.
-Type: files; Name: "{app}\Qt6*.dll"
-Type: filesandordirs; Name: "{app}\qml"
+; So that what's being installed is the newest, even when it's an older version than before.
+Type: filesandordirs; Name: "{app}\2.*"
+
+[UninstallDelete]
+; Updates add folders that the installer doesn't know about.
+Type: filesandordirs; Name: "{app}"
 
 [Files]
-Source: "..\target\serenity-rust\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\target\serenity-rust\*"; DestDir: "{app}\{#Version}"; Flags: ignoreversion recursesubdirs
+Source: "..\target\release\serenity-launcher.exe"; DestDir: "{app}"; DestName: "serenity-rust.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Serenity (Rust)"; Filename: "{app}\serenity-rust.exe"; AppUserModelID: "ImSemaj.SerenityRust"

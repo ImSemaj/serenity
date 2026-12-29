@@ -53,7 +53,7 @@ Don't suggest or build these: light mode, HDR, transcoding, offline downloads, L
 
 ### Updates
 
-- An update only replaces the installed copy after its checksum matches and it has run once with `--version`. Anything that fails leaves the old copy working.
+- An update only replaces the installed copy after its checksum matches and it has run once with `--version`. Anything that fails leaves the old copy working. On Windows, a new version only ever adds a folder.
 - Version 2 is only published as a pre-release, because version 1 would otherwise see it as its own update.
 
 ### Licenses

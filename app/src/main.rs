@@ -15,6 +15,9 @@ unsafe extern "C" {
     fn ui_reply(id: u64, answer: *const c_char);
 }
 
+/// From AppId in windows/installer.iss.
+const LISTED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0C3B52-6C0E-4D0B-9B57-2B1C6E3D9A41}_is1";
+
 static APP: OnceLock<Arc<App>> = OnceLock::new();
 static LINES: OnceLock<[Sender<Job>; 2]> = OnceLock::new();
 type Job = (String, Value, u64);
@@ -147,17 +150,20 @@ fn main() {
         report_every: Duration::from_secs(10),
         media_keys: true,
         // Asked now, because Linux gives another answer once an update has replaced the file.
-        updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home }),
+        updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home, listed: cfg!(windows).then_some(LISTED) }),
     };
     let app = App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) }));
     let _ = APP.set(app);
     let args: Vec<CString> = std::env::args().map(c).collect();
     let list: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
     let code = unsafe { ui_run(list.len() as c_int, list.as_ptr()) };
-    #[cfg(unix)]
     if let Some(program) = APP.get().and_then(|app| app.opens_next()) {
+        let mut command = std::process::Command::new(program);
         // Only comes back when it didn't work.
-        let _ = std::os::unix::process::CommandExt::exec(&mut std::process::Command::new(program));
+        #[cfg(unix)]
+        let _ = std::os::unix::process::CommandExt::exec(&mut command);
+        #[cfg(windows)]
+        let _ = command.spawn();
     }
     // The core's threads don't need to be waited for: closing already saved everything.
     std::process::exit(code);

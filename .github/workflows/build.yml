@@ -69,8 +69,9 @@ jobs:
       - run: $env:PATH = "$env:MPV_LIB_DIR;$(Split-Path $env:QMAKE);$env:PATH"; cargo test --locked --no-fail-fast
       - run: cargo build --release --locked
       - run: .\windows\package.ps1
-      - name: Make the installer
+      - name: Make the installer, and the package that updates use
         run: |
+          & "$env:SystemRoot\System32\tar.exe" -czf target\serenity-rust-windows.tar.gz -C target serenity-rust
           $version = (Select-String '^version = "(.*)"' Cargo.toml).Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" windows\installer.iss
       - run: .\windows\check.ps1
@@ -85,6 +86,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           path: target/serenity-rust-setup.exe
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/serenity-rust-windows.tar.gz
           archive: false
           retention-days: 14
           if-no-files-found: error
@@ -107,12 +114,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: serenity-rust-setup.exe
+      - uses: actions/download-artifact@v8
+        with:
+          name: serenity-rust-windows.tar.gz
       - run: |
-          tar -tzf serenity-rust.tar.gz serenity-rust/install.sh serenity-rust/bin/serenity # What an update needs is in there.
+          # What an update needs is in there.
+          tar -tzf serenity-rust.tar.gz serenity-rust/install.sh serenity-rust/bin/serenity
+          tar -tzf serenity-rust-windows.tar.gz serenity-rust/serenity-rust.exe serenity-rust/libmpv-2.dll
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           if gh release view "v$version" > /dev/null 2>&1; then
             echo "Version $version is already out."
             exit 0
           fi
           # Always a pre-release: version 1 looks for updates in the same place, and skips those.
-          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes
+          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe serenity-rust-windows.tar.gz --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes

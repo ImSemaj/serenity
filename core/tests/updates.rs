@@ -1,19 +1,18 @@
-//! Updates, from a stand-in for GitHub and with the real install.sh.
-#![cfg(target_os = "linux")]
+//! Updates, from a stand-in for GitHub, and with the real install.sh on Linux.
 use serde_json::{Value, json};
 use serenity_core::api::{App, Setup, Source, Store};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const OLD: &str = "#!/bin/sh\necho the old one\n";
+const OLD: &str = "the old one";
+const PACKAGE: &str = if cfg!(windows) { "serenity-rust-windows.tar.gz" } else { "serenity-rust.tar.gz" };
 
 struct GitHub {
     url: String,
@@ -47,7 +46,7 @@ impl GitHub {
 
     fn release(&self, version: &str, package: &[u8]) {
         let digest: String = Sha256::digest(package).iter().map(|byte| format!("{byte:02x}")).collect();
-        let asset = json!({ "name": "serenity-rust.tar.gz", "browser_download_url": format!("{}/download", self.url), "digest": format!("sha256:{digest}") });
+        let asset = json!({ "name": PACKAGE, "browser_download_url": format!("{}/download", self.url), "digest": format!("sha256:{digest}") });
         self.releases.lock().unwrap().as_array_mut().unwrap().push(json!({ "tag_name": format!("v{version}"), "draft": false, "prerelease": true, "assets": [asset] }));
     }
 
@@ -56,10 +55,28 @@ impl GitHub {
     }
 }
 
-fn program(path: &Path, text: &str) {
+/// A small program where the app would be, which only says this. Without anything to say, it doesn't run.
+#[cfg(unix)]
+fn program(path: &Path, says: Option<&str>) {
+    use std::os::unix::fs::PermissionsExt;
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
+    fs::write(path, says.map_or("#!/bin/sh\nexit 127\n".into(), |says| format!("#!/bin/sh\necho {says}\n"))).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+/// On Windows it has to be a real one. With "stay", it stays open like the app does.
+#[cfg(windows)]
+fn program(path: &Path, says: Option<&str>) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let source = path.with_extension("rs");
+    let act = says.map_or("std::process::exit(127)".into(), |says| format!("println!({says:?})"));
+    fs::write(&source, format!(r#"fn main() {{ {act}; if std::env::args().nth(1).as_deref() == Some("stay") {{ std::thread::sleep(std::time::Duration::from_secs(60)) }} }}"#)).unwrap();
+    assert!(Command::new("rustc").arg("-o").arg(path).arg(&source).status().unwrap().success());
+    fs::remove_file(source).unwrap();
+    let _ = fs::remove_file(path.with_extension("pdb"));
+}
+
+fn says(program: &Path) -> String {
+    String::from_utf8(Command::new(program).output().unwrap().stdout).unwrap().trim().into()
 }
 
 struct Pc {
@@ -71,28 +88,56 @@ impl Pc {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let home = std::env::temp_dir().join(format!("serenity-updates-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&home);
-        program(&home.join(".local/bin/serenity-rust"), OLD);
-        Self { home: home.canonicalize().unwrap() }
+        fs::create_dir_all(&home).unwrap();
+        // A folder that's really a link would look like another copy. On Windows this gives a kind of path that programs don't get.
+        let pc = Self { home: if cfg!(windows) { home } else { home.canonicalize().unwrap() } };
+        program(&pc.installed(), Some(OLD));
+        if cfg!(windows) {
+            fs::write(pc.versions().join("unins000.exe"), "from the installer").unwrap();
+        }
+        pc
     }
 
+    /// The copy that's open.
     fn installed(&self) -> PathBuf {
-        self.home.join(".local/bin/serenity-rust")
+        if cfg!(windows) { self.version("1.0.0") } else { self.home.join(".local/bin/serenity-rust") }
+    }
+    /// On Windows, every version has a folder in this one.
+    fn versions(&self) -> PathBuf {
+        self.home.join("Programs").join("serenity-rust")
+    }
+    fn version(&self, version: &str) -> PathBuf {
+        self.versions().join(version).join("serenity-rust.exe")
+    }
+    /// What opens the next time.
+    fn newest(&self, version: &str) -> PathBuf {
+        if cfg!(windows) { self.version(version) } else { self.installed() }
     }
 
-    /// Packed the way the workflow does it, with a small script where the app would be.
-    fn package(&self, script: &str) -> Vec<u8> {
-        let (repo, folder) = (Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), self.home.join("packing/serenity-rust"));
-        program(&folder.join("bin/serenity"), script);
-        program(&folder.join("install.sh"), &fs::read_to_string(repo.join("install.sh")).unwrap());
-        fs::create_dir_all(folder.join("app/assets")).unwrap();
-        fs::copy(repo.join("app/assets/icon.png"), folder.join("app/assets/icon.png")).unwrap();
-        let file = self.home.join("packing/package.tar.gz");
-        assert!(Command::new("tar").arg("-czf").arg(&file).arg("-C").arg(self.home.join("packing")).arg("serenity-rust").status().unwrap().success());
+    /// Packed the way the workflow does it, with a small program where the app would be.
+    fn package(&self, says: Option<&str>) -> Vec<u8> {
+        let (packing, file) = (self.home.join("packing"), self.home.join("package.tar.gz"));
+        let folder = packing.join("serenity-rust");
+        let tar = if cfg!(windows) {
+            program(&folder.join("serenity-rust.exe"), says);
+            fs::create_dir_all(folder.join("looks")).unwrap();
+            fs::write(folder.join("looks").join("button.txt"), "round").unwrap();
+            Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("tar.exe")
+        } else {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            program(&folder.join("bin/serenity"), says);
+            fs::create_dir_all(folder.join("app/assets")).unwrap();
+            for name in ["install.sh", "app/assets/icon.png"] {
+                fs::copy(repo.join(name), folder.join(name)).unwrap();
+            }
+            "tar".into()
+        };
+        assert!(Command::new(tar).arg("-czf").arg(&file).arg("-C").arg(&packing).arg("serenity-rust").status().unwrap().success());
         fs::read(file).unwrap()
     }
 
     fn open(&self, server: &GitHub, program: PathBuf) -> Arc<App> {
-        let source = Source { repo: format!("{}/repo", server.url), program, home: self.home.clone() };
+        let source = Source { repo: format!("{}/repo", server.url), program, home: self.home.clone(), listed: None };
         App::open(Setup { data: self.home.join("data"), cache: self.home.join("cache"), mpv_options: vec![], mpv_log: None, store: Store::Missing, report_every: Duration::from_secs(1), media_keys: false, updates: Some(source) }, Arc::new(|_, _| {}))
     }
 
@@ -118,8 +163,8 @@ fn until(app: &App, state: &str) -> Value {
 #[test]
 fn installs_the_newest_version_by_itself() {
     let pc = Pc::new();
-    let new = "#!/bin/sh\necho Serenity 99.0.0-alpha.10\n";
-    let package = pc.package(new);
+    let new = "Serenity 99.0.0-alpha.10";
+    let package = pc.package(Some(new));
     let server = GitHub::start(package.clone());
     server.release("99.0.0-alpha.9", &package);
     server.release("99.0.0-alpha.10", &package);
@@ -134,64 +179,108 @@ fn installs_the_newest_version_by_itself() {
 
     let app = pc.open(&server, pc.installed());
     assert_eq!(until(&app, "installed")["version"], "99.0.0-alpha.10");
-    assert_eq!(fs::read_to_string(pc.installed()).unwrap(), new);
-    assert!(pc.home.join(".local/share/applications/serenity-rust.desktop").exists());
+    assert_eq!(says(&pc.newest("99.0.0-alpha.10")), new);
+    if cfg!(windows) {
+        // Next to the one that's open, which is left alone.
+        assert_eq!(says(&pc.installed()), OLD);
+        assert_eq!(fs::read_to_string(pc.version("99.0.0-alpha.10").with_file_name("looks").join("button.txt")).unwrap(), "round");
+    } else {
+        assert!(pc.home.join(".local/share/applications/serenity-rust.desktop").exists());
+    }
     assert!(!pc.home.join("cache/update").exists(), "it left the download behind");
     // Nothing more to do until it restarts.
     app.call("check-updates", &json!({ "install": true })).unwrap();
     assert_eq!((until(&app, "installed")["version"].clone(), server.downloads()), (json!("99.0.0-alpha.10"), 1));
     assert_eq!(app.opens_next(), None);
     app.call("restart", &json!({})).unwrap();
-    assert_eq!(app.opens_next(), Some(&*pc.installed()));
+    // On Windows that's the launcher, which picks the newest.
+    assert_eq!(app.opens_next(), Some(if cfg!(windows) { pc.versions().join("serenity-rust.exe") } else { pc.installed() }));
+}
+
+#[test]
+#[cfg(windows)]
+fn takes_away_older_versions_unless_they_are_open() {
+    let pc = Pc::new();
+    let server = GitHub::start(Vec::new());
+    for version in ["1.1.0", "1.2.0", "3.0.0"] {
+        program(&pc.version(version), Some(version));
+    }
+    let mut open = Command::new(pc.version("1.1.0")).arg("stay").spawn().unwrap();
+    let left = || ["1.0.0", "1.1.0", "1.2.0", "3.0.0", "unins000.exe"].into_iter().filter(|name| pc.versions().join(name).exists()).collect::<Vec<_>>();
+    until(&pc.open(&server, pc.version("1.2.0")), "current");
+    assert_eq!(left(), ["1.1.0", "1.2.0", "3.0.0", "unins000.exe"]);
+    open.kill().unwrap();
+    open.wait().unwrap();
+    until(&pc.open(&server, pc.version("1.2.0")), "current");
+    assert_eq!(left(), ["1.2.0", "3.0.0", "unins000.exe"]);
+}
+
+/// Such as when there's something in the way that can't be moved.
+#[test]
+#[cfg(windows)]
+fn a_version_that_cannot_be_added_changes_nothing() {
+    let pc = Pc::new();
+    let package = pc.package(Some("Serenity 99.0.0"));
+    let server = GitHub::start(package.clone());
+    server.release("99.0.0", &package);
+    fs::write(pc.versions().join("99.0.0"), "in the way").unwrap();
+    use std::os::windows::fs::OpenOptionsExt;
+    let _busy = fs::File::options().read(true).share_mode(0).open(pc.versions().join("99.0.0")).unwrap();
+    let app = pc.open(&server, pc.installed());
+    assert!(until(&app, "failed")["problem"].as_str().unwrap().contains("couldn’t be installed"));
+    assert_eq!(says(&pc.installed()), OLD);
 }
 
 #[test]
 fn only_says_so_when_updates_are_by_hand() {
     let pc = Pc::new();
     pc.by_hand();
-    let package = pc.package("#!/bin/sh\necho Serenity 99.0.0\n");
+    let package = pc.package(Some("Serenity 99.0.0"));
     let server = GitHub::start(package.clone());
     server.release("99.0.0", &package);
     let app = pc.open(&server, pc.installed());
     assert_eq!(until(&app, "available")["version"], "99.0.0");
-    assert_eq!((fs::read_to_string(pc.installed()).unwrap().as_str(), server.downloads()), (OLD, 0));
+    assert_eq!((says(&pc.installed()).as_str(), server.downloads()), (OLD, 0));
     app.call("check-updates", &json!({ "install": true })).unwrap();
     until(&app, "installed");
-    assert_ne!(fs::read_to_string(pc.installed()).unwrap(), OLD);
+    assert_eq!(says(&pc.newest("99.0.0")), "Serenity 99.0.0");
 }
 
 #[test]
 fn a_bad_download_or_one_that_does_not_run_changes_nothing() {
-    for (script, damaged, says) in [("#!/bin/sh\necho Serenity 99.0.0\n", true, "damaged"), ("#!/bin/sh\nexit 127\n", false, "doesn’t run"), ("#!/bin/sh\necho Serenity 98.0.0\n", false, "doesn’t run")] {
+    for (script, damaged, problem) in [(Some("Serenity 99.0.0"), true, "damaged"), (None, false, "doesn’t run"), (Some("Serenity 98.0.0"), false, "doesn’t run")] {
         let pc = Pc::new();
         let package = pc.package(script);
         let server = GitHub::start(package.clone());
         server.release("99.0.0", if damaged { b"something else" } else { &package });
-        let problem = until(&pc.open(&server, pc.installed()), "failed")["problem"].to_string();
-        assert!(problem.contains(says), "{problem}");
-        assert_eq!(fs::read_to_string(pc.installed()).unwrap(), OLD);
+        let app = pc.open(&server, pc.installed());
+        let said = until(&app, "failed")["problem"].to_string();
+        assert!(said.contains(problem), "{said}");
+        assert_eq!(says(&pc.installed()), OLD);
+        assert!(!pc.versions().join("99.0.0").exists());
     }
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn an_install_that_fails_halfway_keeps_the_old_one() {
     let pc = Pc::new();
-    let package = pc.package("#!/bin/sh\necho Serenity 99.0.0\n");
+    let package = pc.package(Some("Serenity 99.0.0"));
     let server = GitHub::start(package.clone());
     server.release("99.0.0", &package);
     // A folder where the menu entry goes, so that can't be written.
     fs::create_dir_all(pc.home.join(".local/share/applications/serenity-rust.desktop")).unwrap();
     let app = pc.open(&server, pc.installed());
     assert!(until(&app, "failed")["problem"].as_str().unwrap().contains("couldn’t be installed"));
-    assert_eq!(fs::read_to_string(pc.installed()).unwrap(), OLD);
+    assert_eq!(says(&pc.installed()), OLD);
 }
 
 #[test]
 fn leaves_other_copies_alone() {
     let pc = Pc::new();
     let server = GitHub::start(Vec::new());
-    let own = pc.home.join("target/release/serenity");
-    program(&own, OLD);
+    let own = pc.home.join("target").join("release").join("serenity.exe");
+    program(&own, Some(OLD));
     let app = pc.open(&server, own.clone());
     app.call("check-updates", &json!({ "install": true })).unwrap();
     assert_eq!(app.call("updates", &json!({})).unwrap()["supported"], false);

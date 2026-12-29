@@ -37,7 +37,7 @@ tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 
 ## Put out a new version
 
-Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every copy installed on Linux finds it within 6 hours. Windows can't update itself yet. A merge that leaves the version alone publishes nothing.
+Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
 
 It has to stay a pre-release for now. Version 1 looks for its updates in the same list, and only skips pre-releases.
 
@@ -58,6 +58,7 @@ It has to stay a pre-release for now. Version 1 looks for its updates in the sam
 | `core/tests/reliability.rs` | A test for each way version 1.6 could lose or misstate your place |
 | `app/qml` | The screens |
 | `app/cpp` | The small part that has to be C++: the window and the video surface |
+| `launcher` | What the Start menu opens on Windows. Starts the newest version that's installed |
 | `windows` | Gets Qt and mpv, gathers what the app needs, and makes the installer |
 | `app/icon.svg` | The drawing behind the app icon. `icon-small.svg` is the simpler one for 40 pixels and under. `icon.ico` has both, for Windows |
 | `app/shaders` | Rounds and crops artwork. After a change, run `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o app/assets/shaders/art.frag.qsb app/shaders/art.frag` |
