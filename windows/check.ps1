@@ -20,9 +20,10 @@ $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$drawing"
 $env:SERENITY_DATA = "$root\target\check"
 $env:SERENITY_NO_KEYRING = $env:SERENITY_NO_SOUND = '1'
 $env:QT_FORCE_STDERR_LOGGING = '1'
-$app = Start-Process $program -PassThru -RedirectStandardError $log
-$null = $app.Handle # Without this, there's no exit code later.
+Start-Process $program -RedirectStandardError $log
 Start-Sleep 15
+# The launcher has opened the real one by now, and is gone.
+$app = Get-Process serenity-rust -ErrorAction SilentlyContinue
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $size = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
@@ -31,6 +32,6 @@ $picture = New-Object System.Drawing.Bitmap $size.Width, $size.Height
 $picture.Save("$root\target\start.png")
 
 Get-Content $log
-if ($app.HasExited) { throw "Serenity closed by itself ($($app.ExitCode))." }
+if (@($app).Count -ne 1 -or $app.Path -eq $program) { throw "Serenity isn't open: $($app.Path)" }
 if (Select-String 'qrc:/', 'mpv', 'Failed' $log) { throw 'Something is wrong on the screens.' }
 Stop-Process $app

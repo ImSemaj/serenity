@@ -1,5 +1,6 @@
 #include "ui.h"
 #include <QAbstractNativeEventFilter>
+#include <QTimer>
 #include <QClipboard>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -24,6 +25,7 @@
 #endif
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <dwmapi.h>
 #include <shobjidl_core.h>
 #endif
 
@@ -87,8 +89,117 @@ void Core::keepAwake(bool wanted) {
 #endif
 }
 
+#ifdef Q_OS_WIN
+/**
+ * Decides which part of the window is drawn on.
+ *
+ * Windows makes a maximized window reach past the screen by the width of its frame, so that part is left out.
+ *
+ * When OpenGL covers a whole screen, graphics drivers take that screen over. With HDR on, that switches it to another mode and back:
+ * black for seconds, each time. So the last row of pixels is never part of it, and stays black.
+ */
+class Frame : public QObject, public QAbstractNativeEventFilter {
+public:
+    explicit Frame(HWND window) : window(window) {}
+    bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override {
+        const auto *asked = static_cast<MSG *>(message);
+        if (asked->hwnd != window) return false;
+        if (asked->message == WM_WINDOWPOSCHANGING && straight) {
+            auto *place = reinterpret_cast<WINDOWPOS *>(asked->lParam);
+            if (place->flags & SWP_NOSIZE) return false;
+            // First Qt puts it somewhere, and what comes after that is the maximizing.
+            const bool maximizing = placed && place->flags & stateChanged;
+            if (!(place->flags & stateChanged)) placed = true;
+            RECT area = screen().rcWork;
+            if (maximizing) area = {area.left - overhang.left, area.top - overhang.top, area.right + overhang.right, area.bottom + overhang.bottom};
+            place->x = area.left;
+            place->y = area.top;
+            place->cx = area.right - area.left;
+            place->cy = area.bottom - area.top;
+            return false;
+        }
+        if (asked->message == WM_NCCALCSIZE && asked->wParam) {
+            RECT &area = reinterpret_cast<NCCALCSIZE_PARAMS *>(asked->lParam)->rgrc[0];
+            MONITORINFO screen{};
+            screen.cbSize = sizeof(screen);
+            if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) return false;
+            if (IsZoomed(window)) area = screen.rcWork;
+            covers = EqualRect(&area, &screen.rcMonitor);
+            if (covers) area.bottom -= 1;
+            *result = 0;
+            return true;
+        }
+        if (asked->message == WM_NCPAINT && covers) {
+            RECT all;
+            GetWindowRect(window, &all);
+            const RECT row{0, all.bottom - all.top - 1, all.right - all.left, all.bottom - all.top};
+            const HDC paint = GetWindowDC(window);
+            FillRect(paint, &row, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            ReleaseDC(window, paint);
+            *result = 0;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Qt leaves fullscreen by making the window small and then maximizing it, and Windows animates that, with the desktop behind it.
+     * This makes it go straight to its maximized place. `change` is what Qt does.
+     */
+    template <typename Change> void switchFullscreen(bool on, bool maximized, Change change) {
+        WINDOWPLACEMENT now{};
+        now.length = sizeof(now);
+        GetWindowPlacement(window, &now);
+        if (on && IsZoomed(window)) {
+            normal = now.rcNormalPosition;
+            // A maximized window reaches past the screen by the width of its frame, and Qt counts on that.
+            RECT all;
+            GetWindowRect(window, &all);
+            const RECT area = screen().rcWork;
+            overhang = {area.left - all.left, area.top - all.top, all.right - area.right, all.bottom - area.bottom};
+        }
+        straight = !on && maximized && !IsRectEmpty(&normal);
+        placed = false;
+        animate(false);
+        change();
+        if (straight) {
+            straight = false;
+            // Windows would take the last place it had for its size when it isn't maximized.
+            GetWindowPlacement(window, &now);
+            now.rcNormalPosition = normal;
+            SetWindowPlacement(window, &now);
+        }
+        QTimer::singleShot(500, this, [this] { animate(true); });
+    }
+
+private:
+    MONITORINFO screen() const {
+        MONITORINFO found{};
+        found.cbSize = sizeof(found);
+        GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &found);
+        return found;
+    }
+    void animate(bool on) {
+        const BOOL off = !on;
+        DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
+    }
+
+    HWND window;
+    RECT normal{}, overhang{};
+    bool covers = false, straight = false, placed = false;
+    // Windows sets this when a window is maximized or restored, but its headers don't name it.
+    static constexpr UINT stateChanged = 0x8000;
+};
+static Frame *frame = nullptr;
+#endif
+
 void Core::setFullscreen(QWindow *window, bool on) {
-    window->setWindowStates(window->windowStates().setFlag(Qt::WindowMinimized, false).setFlag(Qt::WindowFullScreen, on));
+    const Qt::WindowStates states = window->windowStates().setFlag(Qt::WindowMinimized, false).setFlag(Qt::WindowFullScreen, on);
+#ifdef Q_OS_WIN
+    frame->switchFullscreen(on, states.testFlag(Qt::WindowMaximized), [&] { window->setWindowStates(states); });
+#else
+    window->setWindowStates(states);
+#endif
 }
 
 void Core::setMaximized(QWindow *window, bool on) {
@@ -115,57 +226,13 @@ double Core::refreshRate(QWindow *window) const {
     return window->screen() ? window->screen()->refreshRate() : 0;
 }
 
-#ifdef Q_OS_WIN
-/**
- * Decides which part of the window is drawn on.
- *
- * Windows makes a maximized window reach past the screen by the width of its frame, so that part is left out.
- *
- * When OpenGL covers a whole screen, graphics drivers take that screen over. With HDR on, that switches it to another mode and back:
- * black for seconds, each time. So the last row of pixels is never part of it, and stays black.
- */
-class Frame : public QAbstractNativeEventFilter {
-public:
-    explicit Frame(HWND window) : window(window) {}
-    bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override {
-        const auto *asked = static_cast<MSG *>(message);
-        if (asked->hwnd != window) return false;
-        if (asked->message == WM_NCCALCSIZE && asked->wParam) {
-            RECT &area = reinterpret_cast<NCCALCSIZE_PARAMS *>(asked->lParam)->rgrc[0];
-            MONITORINFO screen{};
-            screen.cbSize = sizeof(screen);
-            if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) return false;
-            if (IsZoomed(window)) area = screen.rcWork;
-            covers = EqualRect(&area, &screen.rcMonitor);
-            if (covers) area.bottom -= 1;
-            *result = 0;
-            return true;
-        }
-        if (asked->message == WM_NCPAINT && covers) {
-            RECT all;
-            GetWindowRect(window, &all);
-            const RECT row{0, all.bottom - all.top - 1, all.right - all.left, all.bottom - all.top};
-            const HDC paint = GetWindowDC(window);
-            FillRect(paint, &row, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            ReleaseDC(window, paint);
-            *result = 0;
-            return true;
-        }
-        return false;
-    }
-
-private:
-    HWND window;
-    bool covers = false;
-};
-#endif
-
 void Core::watch(QWindow *window) {
     window->installEventFilter(this);
 #ifdef Q_OS_WIN
     // Windows only snaps, animates and shades windows with a frame. This one counts as having one, and Qt keeps it from being drawn.
     const HWND handle = reinterpret_cast<HWND>(window->winId());
-    qApp->installNativeEventFilter(new Frame(handle));
+    frame = new Frame(handle);
+    qApp->installNativeEventFilter(frame);
     SetWindowLongPtrW(handle, GWL_STYLE, GetWindowLongPtrW(handle, GWL_STYLE) | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
     SetWindowPos(handle, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 #endif

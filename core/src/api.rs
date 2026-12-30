@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
@@ -484,7 +484,7 @@ impl App {
     }
 
     /// What to open now that this one is closing, if someone asked for that.
-    pub fn opens_next(&self) -> Option<&Path> {
+    pub fn opens_next(&self) -> Option<PathBuf> {
         self.updates.program().filter(|_| self.restart.load(Ordering::Acquire))
     }
 
