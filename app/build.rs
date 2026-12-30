@@ -54,7 +54,7 @@ fn main() {
     build.compile("serenity_ui");
     #[cfg(windows)]
     {
-        for library in ["shell32", "user32", "gdi32"] {
+        for library in ["shell32", "user32", "gdi32", "dwmapi"] {
             println!("cargo:rustc-link-lib={library}");
         }
         println!("cargo:rerun-if-changed=icon.ico");
