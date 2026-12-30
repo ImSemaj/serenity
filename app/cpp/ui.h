@@ -26,7 +26,7 @@ public:
     Q_INVOKABLE void setFullscreen(QWindow *window, bool on);
     Q_INVOKABLE void setMaximized(QWindow *window, bool on);
     Q_INVOKABLE double refreshRate(QWindow *window) const;
-    /** Notices whether scrolling comes from a wheel or a touchpad, which need different speeds. */
+    /** Call before showing it. Notices whether scrolling comes from a wheel or a touchpad, which need different speeds. */
     Q_INVOKABLE void watch(QWindow *window);
     Q_INVOKABLE bool fromTouchpad() const { return touchpad; }
     bool eventFilter(QObject *object, QEvent *event) override;

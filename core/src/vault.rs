@@ -37,7 +37,8 @@ impl Vault {
     pub fn get(&self, name: &str) -> Option<String> {
         // First, because the store can still hold an older one.
         lock(&self.unstored).get(name).cloned().or_else(|| match &self.store {
-            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.get_password()).ok(),
+            // As bytes, because Windows only has room for 2,560 of them, and would store text at twice its size.
+            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.get_secret()).ok().and_then(|secret| String::from_utf8(secret).ok()),
             Store::Pretend(secrets) => lock(secrets).get(name).cloned(),
             Store::Missing => None,
         })
@@ -46,7 +47,7 @@ impl Vault {
     /// Gives back whether it's still there after a restart.
     pub fn set(&self, name: &str, secret: &str) -> bool {
         let stored = match &self.store {
-            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.set_password(secret)).is_ok(),
+            Store::System => keyring::Entry::new(SERVICE, name).and_then(|entry| entry.set_secret(secret.as_bytes())).is_ok(),
             Store::Pretend(secrets) => {
                 lock(secrets).insert(name.into(), secret.into());
                 true

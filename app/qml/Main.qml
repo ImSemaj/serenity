@@ -192,8 +192,8 @@ Window {
         ask("window", {}, answer => {
             const place = answer.value
             if (place && place.width) { app.width = place.width; app.height = place.height }
-            if (!place || place.maximized !== false) app.showMaximized(); else app.showNormal()
             Core.watch(app)
+            if (!place || place.maximized !== false) app.showMaximized(); else app.showNormal()
             app.placed = true
             app.ask("opened", { what: "window" })
         })

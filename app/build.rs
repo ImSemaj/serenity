@@ -42,7 +42,7 @@ fn main() {
         modules.push("DBus");
     }
     let mut build = cc::Build::new();
-    build.cpp(true).std("c++17").file("cpp/ui.cpp").file(out.join("moc_ui.cpp")).file(out.join("resources.cpp")).include("cpp").include(&headers).flag_if_supported("-Wno-unused-parameter").flag_if_supported("/Zc:__cplusplus").flag_if_supported("/permissive-");
+    build.cpp(true).std("c++17").file("cpp/ui.cpp").file(out.join("moc_ui.cpp")).file(out.join("resources.cpp")).include("cpp").include(&headers).flag_if_supported("-Wno-unused-parameter").flag_if_supported("/Zc:__cplusplus").flag_if_supported("/permissive-").flag_if_supported("/utf-8");
     for module in &modules {
         build.include(Path::new(&headers).join(format!("Qt{module}")));
         println!("cargo:rustc-link-lib=Qt6{module}");
@@ -52,4 +52,12 @@ fn main() {
     }
     println!("cargo:rustc-link-search=native={libs}");
     build.compile("serenity_ui");
+    #[cfg(windows)]
+    {
+        for library in ["shell32", "user32", "gdi32"] {
+            println!("cargo:rustc-link-lib={library}");
+        }
+        println!("cargo:rerun-if-changed=icon.ico");
+        winresource::WindowsResource::new().set_icon("icon.ico").set("ProductName", "Serenity (Rust)").set("FileDescription", "Serenity (Rust)").compile().unwrap();
+    }
 }

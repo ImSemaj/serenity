@@ -1,4 +1,5 @@
 #include "ui.h"
+#include <QAbstractNativeEventFilter>
 #include <QClipboard>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -23,6 +24,7 @@
 #endif
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <shobjidl_core.h>
 #endif
 
 extern "C" {
@@ -109,8 +111,60 @@ double Core::refreshRate(QWindow *window) const {
     return window->screen() ? window->screen()->refreshRate() : 0;
 }
 
+#ifdef Q_OS_WIN
+/**
+ * Decides which part of the window is drawn on.
+ *
+ * Windows makes a maximized window reach past the screen by the width of its frame, so that part is left out.
+ *
+ * When OpenGL covers a whole screen, graphics drivers take that screen over. With HDR on, that switches it to another mode and back:
+ * black for seconds, each time. So the last row of pixels is never part of it, and stays black.
+ */
+class Frame : public QAbstractNativeEventFilter {
+public:
+    explicit Frame(HWND window) : window(window) {}
+    bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override {
+        const auto *asked = static_cast<MSG *>(message);
+        if (asked->hwnd != window) return false;
+        if (asked->message == WM_NCCALCSIZE && asked->wParam) {
+            RECT &area = reinterpret_cast<NCCALCSIZE_PARAMS *>(asked->lParam)->rgrc[0];
+            MONITORINFO screen{};
+            screen.cbSize = sizeof(screen);
+            if (!GetMonitorInfoW(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST), &screen)) return false;
+            if (IsZoomed(window)) area = screen.rcWork;
+            covers = EqualRect(&area, &screen.rcMonitor);
+            if (covers) area.bottom -= 1;
+            *result = 0;
+            return true;
+        }
+        if (asked->message == WM_NCPAINT && covers) {
+            RECT all;
+            GetWindowRect(window, &all);
+            const RECT row{0, all.bottom - all.top - 1, all.right - all.left, all.bottom - all.top};
+            const HDC paint = GetWindowDC(window);
+            FillRect(paint, &row, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            ReleaseDC(window, paint);
+            *result = 0;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    HWND window;
+    bool covers = false;
+};
+#endif
+
 void Core::watch(QWindow *window) {
     window->installEventFilter(this);
+#ifdef Q_OS_WIN
+    // Windows only snaps, animates and shades windows with a frame. This one counts as having one, and Qt keeps it from being drawn.
+    const HWND handle = reinterpret_cast<HWND>(window->winId());
+    qApp->installNativeEventFilter(new Frame(handle));
+    SetWindowLongPtrW(handle, GWL_STYLE, GetWindowLongPtrW(handle, GWL_STYLE) | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    SetWindowPos(handle, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+#endif
 }
 
 bool Core::eventFilter(QObject *object, QEvent *event) {
@@ -235,6 +289,10 @@ extern "C" int ui_run(int argc, const char *const *argv) {
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QGuiApplication app(argc, const_cast<char **>(argv));
     std::setlocale(LC_NUMERIC, "C"); // mpv needs this, and Qt just changed it.
+#ifdef Q_OS_WIN
+    // The same name as the shortcut's, so a pinned one and the open window share a place in the taskbar.
+    SetCurrentProcessExplicitAppUserModelID(L"ImSemaj.SerenityRust");
+#endif
     app.setApplicationName("Serenity");
     app.setDesktopFileName("serenity-rust");
     app.setWindowIcon(QIcon(":/assets/icon.png"));

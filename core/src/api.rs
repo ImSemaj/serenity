@@ -553,7 +553,8 @@ impl App {
                 let jellyfin = Jellyfin::sign_in(&arg::<String>(args, "server")?, &arg::<String>(args, "user")?, &arg::<String>(args, "password")?, &install_id, self.http.clone())?;
                 let stored = self.vault.set("jellyfin", &jellyfin.session.token);
                 if !stored {
-                    (self.emit)("warning", json!({ "message": "Serenity will ask you to sign in again next time. It only saves sign-ins in KWallet or GNOME Keyring, and neither one answered." }));
+                    let place = if cfg!(windows) { "Windows Credential Manager, and it didn’t answer" } else { "KWallet or GNOME Keyring, and neither one answered" };
+                    (self.emit)("warning", json!({ "message": format!("Serenity will ask you to sign in again next time. It only saves sign-ins in {place}.") }));
                 }
                 self.change(|saved| (saved.session, saved.unstored, saved.libraries) = (Some(jellyfin.session.clone()), !stored, Vec::new()));
                 *lock(&self.libraries) = None;

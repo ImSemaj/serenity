@@ -1,6 +1,6 @@
 # Serenity
 
-A Jellyfin desktop app that plays everything through mpv. This is version 2, for Linux now and Windows later. It's a small personal project, so prefer the simplest change that works.
+A Jellyfin desktop app that plays everything through mpv. This is version 2, for Linux and Windows. It's a small personal project, so prefer the simplest change that works.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) has the setup, the commands and what each file does.
 

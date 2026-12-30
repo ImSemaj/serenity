@@ -45,7 +45,7 @@ fn says_what_mpv_said_without_saying_where() {
     (state.down, state.cut_after, state.broken_file) = (false, None, true);
     drop(state);
     app.call("play", &json!({ "title": title })).unwrap();
-    let broken = failed("format");
+    let broken = failed("recognize file format");
     println!("{broken:#}");
     hidden(&broken);
     assert_eq!(broken["problem"], "mpv couldn’t open this file.");

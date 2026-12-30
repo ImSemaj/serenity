@@ -10,13 +10,26 @@ cargo build --release
 ./target/release/serenity
 ```
 
+On Windows, install [Rust](https://rustup.rs), Visual Studio's C++ build tools and [7-Zip](https://www.7-zip.org), with `7z` on your path. Then, in PowerShell:
+
+```
+.\windows\get-qt.ps1
+.\windows\get-mpv.ps1
+$env:QMAKE = "$pwd\target\qt\bin\qmake.exe"
+$env:MPV_LIB_DIR = "$pwd\target\mpv"
+$env:MPV_INCLUDE_DIR = "$pwd\target\mpv\include"
+cargo build --release
+.\windows\package.ps1
+.\target\serenity-rust\serenity-rust.exe
+```
+
 | Command | What it does |
 | --- | --- |
 | `cargo test` | Runs the tests, including playback against the real mpv and a stand-in Jellyfin server |
 | `cargo clippy --all-targets` | Checks the code for common mistakes |
 | `./install.sh` | Adds the built app to your app menu. Run it again to update |
 
-GitHub runs the tests and builds the app on every pull request, and checks that it starts. To try that build, open the pull request's **Checks** tab, then **Build**, and download `serenity-rust.tar.gz` under **Artifacts**. It's kept for two weeks. Then:
+GitHub runs the tests and builds the app on every pull request, and checks that it starts. To try that build, open the pull request's **Checks** tab, then **Build**, and download `serenity-rust-setup.exe` for Windows or `serenity-rust.tar.gz` for Linux under **Artifacts**. They're kept for two weeks. On Linux, then run:
 
 ```
 tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
@@ -24,7 +37,7 @@ tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 
 ## Put out a new version
 
-Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
+Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every copy installed on Linux finds it within 6 hours. Windows can't update itself yet. A merge that leaves the version alone publishes nothing.
 
 It has to stay a pre-release for now. Version 1 looks for its updates in the same list, and only skips pre-releases.
 
@@ -45,13 +58,16 @@ It has to stay a pre-release for now. Version 1 looks for its updates in the sam
 | `core/tests/reliability.rs` | A test for each way version 1.6 could lose or misstate your place |
 | `app/qml` | The screens |
 | `app/cpp` | The small part that has to be C++: the window and the video surface |
-| `app/icon.svg` | The drawing behind the app icon. `icon-small.svg` is the simpler one for 40 pixels and under |
+| `windows` | Gets Qt and mpv, gathers what the app needs, and makes the installer |
+| `app/icon.svg` | The drawing behind the app icon. `icon-small.svg` is the simpler one for 40 pixels and under. `icon.ico` has both, for Windows |
 | `app/shaders` | Rounds and crops artwork. After a change, run `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o app/assets/shaders/art.frag.qsb app/shaders/art.frag` |
 
 ## Troubleshooting
 
+On Windows, settings are in `%LOCALAPPDATA%\serenity-rust`, with the cache and `mpv.log` in a `cache` folder inside. To use one of the settings below, run something like this in PowerShell: `$env:SERENITY_MPV_LOG = 1; & "$env:LOCALAPPDATA\Programs\serenity-rust\serenity-rust.exe"`
+
 - `SERENITY_TIMES=1 serenity-rust` prints how long opening takes, in milliseconds.
-- `SERENITY_NO_KEYRING=1 serenity-rust` acts as if there's no KWallet or GNOME Keyring, so nothing about a sign-in is saved.
+- `SERENITY_NO_KEYRING=1 serenity-rust` acts as if there's no password store, so nothing about a sign-in is saved.
 - `SERENITY_MPV_LOG=1 serenity-rust` writes what mpv says to `~/.cache/serenity-rust/mpv.log`. Your sign-in and your server's address are left out, but it can still name what you played, so look before sharing it.
 - Press I while something plays, or open Settings > App > Playback reports afterwards. The Copy button leaves out titles, addresses and accounts, so that report is safe to share.
 

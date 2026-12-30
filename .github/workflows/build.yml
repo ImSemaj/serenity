@@ -55,12 +55,46 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      MPV_LIB_DIR: ${{ github.workspace }}\target\mpv
+      MPV_INCLUDE_DIR: ${{ github.workspace }}\target\mpv\include
+    steps:
+      - uses: actions/checkout@v7
+      - run: .\windows\get-qt.ps1
+      - run: .\windows\get-mpv.ps1
+      # The libraries have to be where the tests can find them.
+      - run: $env:PATH = "$env:MPV_LIB_DIR;$(Split-Path $env:QMAKE);$env:PATH"; cargo test --locked --no-fail-fast
+      - run: cargo build --release --locked
+      - run: .\windows\package.ps1
+      - name: Make the installer
+        run: |
+          $version = (Select-String '^version = "(.*)"' Cargo.toml).Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" windows\installer.iss
+      - run: .\windows\check.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-check
+          path: |
+            target/start.png
+            target/start.log
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/serenity-rust-setup.exe
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
   # A merge that raises the version in Cargo.toml puts that version out.
   release:
-    needs: linux
+    needs: [linux, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
@@ -70,6 +104,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: serenity-rust.tar.gz
+      - uses: actions/download-artifact@v8
+        with:
+          name: serenity-rust-setup.exe
       - run: |
           tar -tzf serenity-rust.tar.gz serenity-rust/install.sh serenity-rust/bin/serenity # What an update needs is in there.
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
@@ -78,4 +115,4 @@ jobs:
             exit 0
           fi
           # Always a pre-release: version 1 looks for updates in the same place, and skips those.
-          gh release create "v$version" serenity-rust.tar.gz --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes
+          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes

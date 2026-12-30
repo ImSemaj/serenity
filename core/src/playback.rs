@@ -299,7 +299,9 @@ impl Worker {
 
     fn look(&mut self) {
         let numbers = measure(&self.mpv);
-        if let Some(current) = self.current.as_mut() {
+        // The file can end before its event arrives here, and by then mpv has forgotten all of it.
+        let still_open = self.mpv.get("path").is_some();
+        if let Some(current) = self.current.as_mut().filter(|_| still_open) {
             current.seen = Some((numbers, Instant::now()));
         }
     }
