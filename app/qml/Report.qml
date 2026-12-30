@@ -25,7 +25,7 @@ Rectangle {
         ["Method", live || about.video ? "Direct play, original file" : ""],
         ["Display", Words.join([Screen.width * Screen.devicePixelRatio + " × " + Screen.height * Screen.devicePixelRatio, Core.refreshRate(app).toFixed(2) + " Hz"])],
         ["Graphics", Core.graphics],
-        ["Desktop", Words.join([about.system, Core.desktop()])],
+        ["Desktop", Core.desktop()],
         ["Versions", Words.join(["Serenity " + about.serenity, about.mpv])]
     ].filter(line => line) : []
     readonly property var log: about && about.log || []

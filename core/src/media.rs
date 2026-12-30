@@ -1,8 +1,11 @@
-//! Tells the desktop what's playing, so media keys and the panel's playback controls work. On Linux that's MPRIS, over D-Bus.
+//! Tells the desktop what's playing, so media keys and its playback controls work. On Linux that's MPRIS, over D-Bus.
+//! On Windows it's the system media controls, which show up next to the volume.
 //! Serenity is only there while something plays, so the keys go to other players the rest of the time.
-use crate::types::Title;
+use crate::types::{Kind, Title};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Now {
@@ -33,25 +36,78 @@ pub type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
 /// A picture that's already on this PC. The desktop never gets the server's address.
 pub type FindPicture = Arc<dyn Fn(&Title) -> Option<PathBuf> + Send + Sync>;
 
-#[cfg(not(target_os = "linux"))]
-pub struct Media;
-#[cfg(not(target_os = "linux"))]
-impl Media {
-    pub fn new(_: OnPress, _: FindPicture, _: f64) -> Self {
-        Self
-    }
-    pub fn update(&self, _: Option<Now>) {}
-    pub fn position(&self, _: i64) {}
-    pub fn volume(&self, _: f64) {}
+enum Update {
+    Now(Option<Box<Now>>),
+    Position(i64),
+    /// Not used by Windows, which has a volume of its own for every app.
+    #[cfg_attr(windows, allow(dead_code))]
+    Volume(f64),
+    /// For this title, once it has loaded.
+    Picture(String, PathBuf),
 }
-#[cfg(target_os = "linux")]
-pub use mpris::Media;
+
+pub struct Media {
+    updates: Sender<Update>,
+}
+
+impl Media {
+    pub fn new(press: OnPress, find_picture: FindPicture, volume: f64) -> Self {
+        let (updates, inbox) = channel();
+        let back = updates.clone();
+        #[cfg(target_os = "linux")]
+        use mpris::work;
+        #[cfg(windows)]
+        use system_controls::work;
+        std::thread::Builder::new().name("media keys".into()).spawn(move || work(&inbox, &back, press, &find_picture, volume)).expect("a thread");
+        Self { updates }
+    }
+    /// None once nothing plays anymore.
+    pub fn update(&self, now: Option<Now>) {
+        let _ = self.updates.send(Update::Now(now.map(Box::new)));
+    }
+    pub fn position(&self, ms: i64) {
+        let _ = self.updates.send(Update::Position(ms));
+    }
+    /// Out of 100.
+    pub fn volume(&self, level: f64) {
+        let _ = self.updates.send(Update::Volume(level));
+    }
+}
+
+/// Finds a picture for this title without holding up the rest.
+fn look_for_picture(item: &Title, find_picture: &FindPicture, back: &Sender<Update>) {
+    let (back, find_picture, item) = (back.clone(), find_picture.clone(), item.clone());
+    std::thread::spawn(move || {
+        if let Some(picture) = find_picture(&item) {
+            let _ = back.send(Update::Picture(item.id, picture));
+        }
+    });
+}
+
+/// Keeps the new position. Gives back whether that was a jump, because time simply passing isn't one.
+fn moved(now: Option<&mut Now>, heard: &mut Instant, ms: i64) -> bool {
+    let elapsed = heard.elapsed().as_millis() as i64;
+    *heard = Instant::now();
+    now.is_some_and(|now| {
+        let moved = ms - now.position_ms;
+        now.position_ms = ms;
+        moved < -500 || moved > elapsed + 1500
+    })
+}
+
+/// The title, and what goes next to it.
+fn names(item: &Title) -> (String, Option<String>) {
+    if item.kind != Kind::Episode {
+        return (item.text(), None);
+    }
+    let place = item.season.zip(item.episode).map(|(season, episode)| format!("S{season} E{episode}: ")).unwrap_or_default();
+    (format!("{place}{}", item.name), Some(item.show.clone()))
+}
 
 #[cfg(target_os = "linux")]
 mod mpris {
     use super::*;
     use crate::lock;
-    use crate::types::Kind;
     use dbus::arg::{PropMap, RefArg, Variant};
     use dbus::blocking::LocalConnection;
     use dbus::blocking::stdintf::org_freedesktop_dbus::PropertiesPropertiesChanged;
@@ -60,20 +116,11 @@ mod mpris {
     use dbus::{Message, Path};
     use dbus_crossroads::{Crossroads, IfaceBuilder, MethodErr};
     use std::sync::Mutex;
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-    use std::time::{Duration, Instant};
+    use std::sync::mpsc::RecvTimeoutError;
 
     const NAME: &str = "org.mpris.MediaPlayer2.serenity";
     const PLACE: &str = "/org/mpris/MediaPlayer2";
     const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
-
-    enum Update {
-        Now(Option<Box<Now>>),
-        Position(i64),
-        Volume(f64),
-        /// For this title, once it has loaded.
-        Picture(String, PathBuf),
-    }
 
     struct State {
         now: Option<Now>,
@@ -84,32 +131,8 @@ mod mpris {
         press: OnPress,
     }
 
-    pub struct Media {
-        updates: Sender<Update>,
-    }
-
-    impl Media {
-        pub fn new(press: OnPress, find_picture: FindPicture, volume: f64) -> Self {
-            let (updates, inbox) = channel();
-            let state = Arc::new(Mutex::new(State { now: None, heard: Instant::now(), volume, picture: None, press }));
-            let back = updates.clone();
-            std::thread::Builder::new().name("media keys".into()).spawn(move || work(&inbox, &back, &state, &find_picture)).expect("a thread");
-            Self { updates }
-        }
-        /// None once nothing plays anymore.
-        pub fn update(&self, now: Option<Now>) {
-            let _ = self.updates.send(Update::Now(now.map(Box::new)));
-        }
-        pub fn position(&self, ms: i64) {
-            let _ = self.updates.send(Update::Position(ms));
-        }
-        /// Out of 100.
-        pub fn volume(&self, level: f64) {
-            let _ = self.updates.send(Update::Volume(level));
-        }
-    }
-
-    fn work(inbox: &Receiver<Update>, back: &Sender<Update>, state: &Arc<Mutex<State>>, find_picture: &FindPicture) {
+    pub fn work(inbox: &Receiver<Update>, back: &Sender<Update>, press: OnPress, find_picture: &FindPicture, volume: f64) {
+        let state = &Arc::new(Mutex::new(State { now: None, heard: Instant::now(), volume, picture: None, press }));
         let mut line: Option<LocalConnection> = None;
         loop {
             // Presses arrive while the line is open. Without one, there's only this side to wait for.
@@ -140,12 +163,7 @@ mod mpris {
                             (new, before.into_iter().zip(changing(&state)).filter(|(old, new)| old.1 != new.1).map(|(_, new)| new.0).collect::<Vec<_>>())
                         };
                         if new {
-                            let (back, find_picture, item) = (back.clone(), find_picture.clone(), now.item.clone());
-                            std::thread::spawn(move || {
-                                if let Some(picture) = find_picture(&item) {
-                                    let _ = back.send(Update::Picture(item.id, picture));
-                                }
-                            });
+                            look_for_picture(&now.item, find_picture, back);
                         }
                         match &line {
                             Some(line) => tell(line, state, &changes),
@@ -155,14 +173,8 @@ mod mpris {
                     Update::Position(ms) => {
                         let jumped = {
                             let mut state = lock(state);
-                            let elapsed = state.heard.elapsed().as_millis() as i64;
-                            state.heard = Instant::now();
-                            state.now.as_mut().is_some_and(|now| {
-                                let moved = ms - now.position_ms;
-                                now.position_ms = ms;
-                                // Time simply passing isn't a jump.
-                                moved < -500 || moved > elapsed + 1500
-                            })
+                            let State { now, heard, .. } = &mut *state;
+                            moved(now.as_mut(), heard, ms)
                         };
                         if let Some(line) = line.as_ref().filter(|_| jumped) {
                             let _ = line.send(Message::new_signal(PLACE, PLAYER, "Seeked").expect("valid names").append1(ms * 1000));
@@ -219,13 +231,11 @@ mod mpris {
         let Some(now) = &state.now else { return all };
         let item = &now.item;
         add("mpris:length", Box::new(now.duration_ms * 1000));
-        if item.kind == Kind::Episode {
-            let place = item.season.zip(item.episode).map(|(season, episode)| format!("S{season} E{episode}: ")).unwrap_or_default();
-            add("xesam:title", Box::new(format!("{place}{}", item.name)));
+        let (title, beside) = names(item);
+        add("xesam:title", Box::new(title));
+        if let Some(show) = beside {
             // Desktops show this one next to the title.
-            add("xesam:artist", Box::new(vec![item.show.clone()]));
-        } else {
-            add("xesam:title", Box::new(item.text()));
+            add("xesam:artist", Box::new(vec![show]));
         }
         if let Some((_, picture)) = state.picture.as_ref().filter(|(id, _)| *id == item.id) {
             add("mpris:artUrl", Box::new(address(picture)));
@@ -334,5 +344,131 @@ mod mpris {
             line.request_name(format!("{NAME}.instance{}", std::process::id()), false, false, true)?;
         }
         Ok(line)
+    }
+}
+
+#[cfg(windows)]
+mod system_controls {
+    use super::*;
+    use windows::Foundation::{TimeSpan, TypedEventHandler};
+    use windows::Media::Playback::MediaPlayer;
+    use windows::Media::{MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs, SystemMediaTransportControls as Controls, SystemMediaTransportControlsButton as Button, SystemMediaTransportControlsButtonPressedEventArgs, SystemMediaTransportControlsTimelineProperties};
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference};
+    use windows::core::{HSTRING, Result};
+
+    /// Windows shows the position it last heard, so it has to hear it now and then.
+    const TELL_EVERY: Duration = Duration::from_secs(4);
+
+    pub fn work(inbox: &Receiver<Update>, back: &Sender<Update>, press: OnPress, find_picture: &FindPicture, _volume: f64) {
+        // Made when something first plays, because opening Serenity shouldn't wait for it.
+        let mut open: Option<(MediaPlayer, Controls)> = None;
+        let mut now: Option<Now> = None;
+        let (mut heard, mut told) = (Instant::now(), Instant::now());
+        for update in inbox {
+            if open.is_none() && matches!(update, Update::Now(Some(_))) {
+                open = connect(&press).ok();
+            }
+            let Some((_, controls)) = &open else { continue };
+            // Playback is fine without any of this, so a problem here stays here.
+            let _ = match update {
+                Update::Now(None) => {
+                    now = None;
+                    hide(controls)
+                }
+                Update::Now(Some(new)) => {
+                    let other = now.as_ref().is_none_or(|old| old.item.id != new.item.id);
+                    if other {
+                        look_for_picture(&new.item, find_picture, back);
+                    }
+                    (heard, told) = (Instant::now(), Instant::now());
+                    show(controls, now.insert(*new), other)
+                }
+                Update::Position(ms) => {
+                    let jumped = moved(now.as_mut(), &mut heard, ms);
+                    match &now {
+                        Some(now) if jumped || told.elapsed() >= TELL_EVERY => {
+                            told = Instant::now();
+                            place(controls, now)
+                        }
+                        _ => Ok(()),
+                    }
+                }
+                // A slow one for the last title mustn't take the place of this one's.
+                Update::Picture(id, picture) if now.as_ref().is_some_and(|now| now.item.id == id) => std::fs::read(picture).map_or(Ok(()), |picture| dress(controls, &picture)),
+                Update::Picture(..) | Update::Volume(_) => Ok(()),
+            };
+        }
+    }
+
+    /// The controls normally belong to a window. A player that never plays anything has some too, and it only has to stay around.
+    fn connect(press: &OnPress) -> Result<(MediaPlayer, Controls)> {
+        let player = MediaPlayer::new()?;
+        player.CommandManager()?.SetIsEnabled(false)?;
+        let controls = player.SystemMediaTransportControls()?;
+        let button = press.clone();
+        controls.ButtonPressed(&TypedEventHandler::<Controls, SystemMediaTransportControlsButtonPressedEventArgs>::new(move |_, pressed| {
+            match pressed.ok()?.Button()? {
+                Button::Play => button(Press::Play),
+                Button::Pause => button(Press::Pause),
+                Button::Stop => button(Press::Stop),
+                Button::Next => button(Press::Next),
+                _ => {}
+            }
+            Ok(())
+        }))?;
+        let seek = press.clone();
+        controls.PlaybackPositionChangeRequested(&TypedEventHandler::<Controls, PlaybackPositionChangeRequestedEventArgs>::new(move |_, asked| {
+            seek(Press::SeekTo(asked.ok()?.RequestedPlaybackPosition()?.ticks() / TimeSpan::TICKS_PER_MILLISECOND));
+            Ok(())
+        }))?;
+        controls.SetIsPlayEnabled(true)?;
+        controls.SetIsPauseEnabled(true)?;
+        controls.SetIsStopEnabled(true)?;
+        Ok((player, controls))
+    }
+
+    fn show(controls: &Controls, now: &Now, other: bool) -> Result<()> {
+        if other {
+            let display = controls.DisplayUpdater()?;
+            display.ClearAll()?;
+            // Not "video", because Windows only shows a second line for music.
+            display.SetType(MediaPlaybackType::Music)?;
+            let (title, beside) = names(&now.item);
+            display.MusicProperties()?.SetTitle(&HSTRING::from(title))?;
+            display.MusicProperties()?.SetArtist(&HSTRING::from(beside.unwrap_or_default()))?;
+            display.Update()?;
+        }
+        controls.SetIsNextEnabled(now.has_next)?;
+        controls.SetPlaybackStatus(if now.paused { MediaPlaybackStatus::Paused } else { MediaPlaybackStatus::Playing })?;
+        controls.SetIsEnabled(true)?;
+        place(controls, now)
+    }
+
+    fn place(controls: &Controls, now: &Now) -> Result<()> {
+        let line = SystemMediaTransportControlsTimelineProperties::new()?;
+        let end = TimeSpan::from_millis(now.duration_ms);
+        line.SetEndTime(end)?;
+        line.SetMaxSeekTime(end)?;
+        line.SetPosition(TimeSpan::from_millis(now.position_ms.clamp(0, now.duration_ms.max(0))))?;
+        controls.UpdateTimelineProperties(&line)
+    }
+
+    /// Gives Windows the picture itself, and not where it is.
+    fn dress(controls: &Controls, picture: &[u8]) -> Result<()> {
+        let (stream, writer) = (InMemoryRandomAccessStream::new()?, DataWriter::new()?);
+        writer.WriteBytes(picture)?;
+        stream.WriteAsync(&writer.DetachBuffer()?)?.join()?;
+        stream.Seek(0)?;
+        let display = controls.DisplayUpdater()?;
+        display.SetThumbnail(&RandomAccessStreamReference::CreateFromStream(&stream)?)?;
+        display.Update()
+    }
+
+    fn hide(controls: &Controls) -> Result<()> {
+        controls.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
+        let display = controls.DisplayUpdater()?;
+        display.ClearAll()?;
+        display.Update()?;
+        controls.SetIsEnabled(false)
     }
 }
