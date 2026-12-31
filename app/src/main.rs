@@ -2,8 +2,7 @@
 //! Starts everything, and passes messages between the screens and the core.
 
 use serde_json::{Value, json};
-use serenity_core::api::{App, Setup, Source, Store};
-use serenity_core::files::{Claim, claim};
+use serenity_core::api::{App, Claim, Setup, Source, Store, claim};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};

@@ -17,6 +17,7 @@ use crate::settings::{Settings, Sort};
 use crate::shade::shade_of_file;
 use crate::tracks::{Picks, Remembered, TrackKind, choose};
 use crate::types::{Code, Friendly, Kind, Library, Result, Title};
+pub use crate::files::{Claim, claim};
 pub use crate::updates::Source;
 use crate::updates::Updates;
 pub use crate::vault::Store;
