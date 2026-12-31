@@ -210,6 +210,10 @@ void Core::setFullscreen(QWindow *window, bool on) {
 #endif
 }
 
+void Core::minimize(QWindow *window) {
+    window->setWindowStates(window->windowStates().setFlag(Qt::WindowMinimized));
+}
+
 void Core::setMaximized(QWindow *window, bool on) {
     window->setWindowStates(on ? Qt::WindowMaximized : Qt::WindowNoState);
 }

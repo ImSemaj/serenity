@@ -25,6 +25,8 @@ public:
     /** Adds or removes fullscreen and keeps the rest, so a maximized window is still one underneath. */
     Q_INVOKABLE void setFullscreen(QWindow *window, bool on);
     Q_INVOKABLE void setMaximized(QWindow *window, bool on);
+    /** Also keeps the rest, so it comes back the way it was. */
+    Q_INVOKABLE void minimize(QWindow *window);
     Q_INVOKABLE double refreshRate(QWindow *window) const;
     /** Call before showing it. Notices whether scrolling comes from a wheel or a touchpad, which need different speeds. */
     Q_INVOKABLE void watch(QWindow *window);
