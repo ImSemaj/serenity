@@ -1,6 +1,6 @@
 //! Keeping things on disk. A file that can't be read is never treated as a first launch.
 use serde::{Serialize, de::DeserializeOwned};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -94,6 +94,19 @@ fn capital(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
 }
 
+/// Says that a folder is in use, for as long as this is kept. The system takes it back by itself, even after a crash.
+pub struct Claim(#[allow(dead_code)] Option<File>);
+
+/// None when another copy of Serenity has it. A disk that can't tell doesn't keep anyone out.
+pub fn claim(folder: &Path) -> Option<Claim> {
+    let _ = fs::create_dir_all(folder);
+    let Ok(file) = File::options().write(true).create(true).truncate(false).open(folder.join("open.lock")) else { return Some(Claim(None)) };
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => None,
+        _ => Some(Claim(Some(file))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +168,15 @@ mod tests {
         write(&path, 1);
         fs::write(path.with_extension("new"), "{\"a\":").unwrap();
         assert_eq!(Kept::<Data>::open(path).0.data["a"], 1);
+    }
+
+    #[test]
+    fn only_one_copy_has_a_folder_at_a_time() {
+        let folder = std::env::temp_dir().join(format!("serenity-claim-{}", std::process::id()));
+        let first = claim(&folder).unwrap();
+        assert!(claim(&folder).is_none());
+        assert!(claim(&folder.join("another")).is_some());
+        drop(first);
+        assert!(claim(&folder).is_some());
     }
 }

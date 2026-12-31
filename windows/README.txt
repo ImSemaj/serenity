@@ -10,5 +10,8 @@ Qt (the files starting with Qt6, and the folders next to them)
   License: GNU Lesser General Public License, version 3. See LGPL-3.txt and GPL-3.txt.
   Source:  https://download.qt.io/official_releases/qt/
 
+The Rust libraries that are part of the program itself
+  Licenses: see Rust libraries.txt.
+
 Albert Sans, the font
   License: SIL Open Font License. See Albert Sans.txt.

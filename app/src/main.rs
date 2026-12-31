@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 use serenity_core::api::{App, Setup, Source, Store};
+use serenity_core::files::{Claim, claim};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
@@ -10,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 unsafe extern "C" {
-    fn ui_run(argc: c_int, argv: *const *const c_char) -> c_int;
+    fn ui_run(argc: c_int, argv: *const *const c_char, folder: *const c_char) -> c_int;
     fn ui_event(name: *const c_char, details: *const c_char);
     fn ui_reply(id: u64, answer: *const c_char);
 }
@@ -19,6 +20,7 @@ unsafe extern "C" {
 const LISTED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0C3B52-6C0E-4D0B-9B57-2B1C6E3D9A41}_is1";
 
 static APP: OnceLock<Arc<App>> = OnceLock::new();
+static CLAIM: OnceLock<Claim> = OnceLock::new();
 static LINES: OnceLock<[Sender<Job>; 2]> = OnceLock::new();
 type Job = (String, Value, u64);
 
@@ -77,6 +79,30 @@ unsafe extern "C" fn core_call(method: *const c_char, args: *const c_char, id: u
         }
         None => drop(std::thread::spawn(move || answer(job))),
     }
+}
+
+/// Whether this is the only copy that's open. Two would overwrite each other's settings and waiting updates.
+#[unsafe(no_mangle)]
+extern "C" fn core_claim() -> bool {
+    CLAIM.get().is_some() || claim(&folders().0).is_some_and(|claim| CLAIM.set(claim).is_ok())
+}
+
+/// Everything behind the screens. Not before `core_claim`, because this reads what another copy could be saving.
+#[unsafe(no_mangle)]
+extern "C" fn core_open() {
+    let (data, cache) = folders();
+    let setup = Setup {
+        mpv_log: std::env::var_os("SERENITY_MPV_LOG").map(|_| cache.join("mpv.log")),
+        cache,
+        data,
+        mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
+        store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
+        report_every: Duration::from_secs(10),
+        media_keys: true,
+        // Asked now, because Linux gives another answer once an update has replaced the file.
+        updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home, listed: cfg!(windows).then_some(LISTED) }),
+    };
+    let _ = APP.set(App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) })));
 }
 
 /// Starts mpv and gives its handle to the part that draws. Null when it can't start.
@@ -140,23 +166,9 @@ fn main() {
         }
         mallopt(-8, 2); // M_ARENA_MAX
     }
-    let (data, cache) = folders();
-    let setup = Setup {
-        mpv_log: std::env::var_os("SERENITY_MPV_LOG").map(|_| cache.join("mpv.log")),
-        cache,
-        data,
-        mpv_options: std::env::var_os("SERENITY_NO_SOUND").map(|_| ("ao", "null")).into_iter().collect(),
-        store: if std::env::var_os("SERENITY_NO_KEYRING").is_some() { Store::Missing } else { Store::System },
-        report_every: Duration::from_secs(10),
-        media_keys: true,
-        // Asked now, because Linux gives another answer once an update has replaced the file.
-        updates: std::env::current_exe().ok().zip(std::env::home_dir()).map(|(program, home)| Source { repo: "https://api.github.com/repos/ImSemaj/serenity".into(), program, home, listed: cfg!(windows).then_some(LISTED) }),
-    };
-    let app = App::open(setup, Arc::new(|name, details| unsafe { ui_event(c(name.into()).as_ptr(), c(details.to_string()).as_ptr()) }));
-    let _ = APP.set(app);
     let args: Vec<CString> = std::env::args().map(c).collect();
     let list: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
-    let code = unsafe { ui_run(list.len() as c_int, list.as_ptr()) };
+    let code = unsafe { ui_run(list.len() as c_int, list.as_ptr(), c(folders().0.to_string_lossy().into_owned()).as_ptr()) };
     if let Some(program) = APP.get().and_then(|app| app.opens_next()) {
         let mut command = std::process::Command::new(program);
         // Only comes back when it didn't work.

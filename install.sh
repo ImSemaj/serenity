@@ -23,6 +23,9 @@ Icon=serenity-rust
 Categories=AudioVideo;Video;Player;
 StartupWMClass=serenity-rust
 DESKTOP
+for file in LICENSE*; do
+  [ ! -f "$file" ] || install -Dm644 "$file" "$HOME/.local/share/serenity-rust/licenses/$file"
+done
 # Last, so the old one stays if anything before this fails. It goes next to the old one first, so there's always a whole one.
 install -Dm755 "$program" "$HOME/.local/bin/serenity-rust.new"
 mv -f "$HOME/.local/bin/serenity-rust.new" "$HOME/.local/bin/serenity-rust"

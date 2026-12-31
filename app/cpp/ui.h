@@ -29,6 +29,8 @@ public:
     /** Call before showing it. Notices whether scrolling comes from a wheel or a touchpad, which need different speeds. */
     Q_INVOKABLE void watch(QWindow *window);
     Q_INVOKABLE bool fromTouchpad() const { return touchpad; }
+    /** Brings the window forward. Wayland only allows that with a token from whatever was clicked. */
+    void show(const QByteArray &token);
     bool eventFilter(QObject *object, QEvent *event) override;
 signals:
     void graphicsChanged();
@@ -39,6 +41,7 @@ public slots:
 
 private:
     QHash<quint64, QJSValue> waiting;
+    QWindow *window = nullptr;
     quint64 next = 1;
     QString card;
     uint cookie = 0;

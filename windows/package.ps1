@@ -21,6 +21,8 @@ if (-not $runtime) { throw 'The Visual C++ runtime is missing.' }
 $runtime | Copy-Item -Destination $out
 
 Copy-Item "$root\LICENSE" "$out\licenses\Serenity.txt"
+& python "$root\licenses.py" "$out\licenses\Rust libraries.txt"
+if ($LASTEXITCODE) { throw 'The licenses of the Rust libraries are missing.' }
 Copy-Item "$root\app\assets\fonts\OFL.txt" "$out\licenses\Albert Sans.txt"
 Copy-Item "$root\target\mpv\LICENSE.LGPL" "$out\licenses\LGPL-2.1.txt"
 Copy-Item "$root\windows\LGPL-3.txt", "$root\windows\GPL-3.txt", "$root\windows\README.txt" "$out\licenses"
