@@ -10,7 +10,7 @@ cargo build --release
 ./target/release/serenity
 ```
 
-On Windows, install [Rust](https://rustup.rs), Visual Studio's C++ build tools and [7-Zip](https://www.7-zip.org), with `7z` on your path. Then, in PowerShell:
+On Windows, install [Rust](https://rustup.rs), [Python](https://www.python.org), Visual Studio's C++ build tools and [7-Zip](https://www.7-zip.org), with `7z` on your path. Then, in PowerShell:
 
 ```
 .\windows\get-qt.ps1
@@ -58,12 +58,15 @@ It has to stay a pre-release for now. Version 1 looks for its updates in the sam
 | `core/tests/reliability.rs` | A test for each way version 1.6 could lose or misstate your place |
 | `app/qml` | The screens |
 | `app/cpp` | The small part that has to be C++: the window and the video surface |
+| `licenses.py` | Writes the licenses of the Rust libraries that end up in the app |
 | `launcher` | What the Start menu opens on Windows. Starts the newest version that's installed |
 | `windows` | Gets Qt and mpv, gathers what the app needs, and makes the installer |
 | `app/icon.svg` | The drawing behind the app icon. `icon-small.svg` is the simpler one for 40 pixels and under. `icon.ico` has both, for Windows |
 | `app/shaders` | Rounds and crops artwork. After a change, run `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o app/assets/shaders/art.frag.qsb app/shaders/art.frag` |
 
 ## Troubleshooting
+
+Only one copy opens at a time for each folder with settings. To try a build next to the one you use, give it a folder of its own with `SERENITY_DATA`.
 
 On Windows, settings are in `%LOCALAPPDATA%\serenity-rust`, with the cache and `mpv.log` in a `cache` folder inside. To use one of the settings below, run something like this in PowerShell: `$env:SERENITY_MPV_LOG = 1; & "$env:LOCALAPPDATA\Programs\serenity-rust\serenity-rust.exe"`
 

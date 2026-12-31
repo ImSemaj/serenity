@@ -59,4 +59,4 @@ Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the 
 
 ## License
 
-[MIT](LICENSE). Reuse it however you like, as long as you keep the license notice. mpv is usually built under the GPL, and Qt under the LGPL, so a package that includes them has to follow those too.
+[MIT](LICENSE). Reuse it however you like, as long as you keep the license notice. mpv is usually built under the GPL, and Qt under the LGPL, so a package that includes them has to follow those too. The downloads come with the licenses of everything inside them.

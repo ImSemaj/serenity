@@ -121,7 +121,7 @@ impl Updates {
         if !matches!(before, State::Installed(_)) {
             self.set(State::Checking);
         }
-        let outcome = self.newest(source).and_then(|newest| match newest.filter(|release| release.version > here) {
+        let outcome = self.newest(source, &here).and_then(|newest| match newest.filter(|release| release.version > here) {
             None => Ok(if matches!(before, State::Installed(_)) { before.clone() } else { State::Current }),
             Some(release) if !install => Ok(State::Available(release.version)),
             Some(release) => {
@@ -138,7 +138,7 @@ impl Updates {
         });
     }
 
-    fn newest(&self, source: &Source) -> Result<Option<Release>> {
+    fn newest(&self, source: &Source, here: &Version) -> Result<Option<Release>> {
         let problem = || Friendly::new("Couldn’t check for updates. Serenity will try again later.");
         let answer = self.http.public(&format!("{}/releases?per_page=30", source.repo), Duration::from_secs(20)).map_err(|_| problem())?;
         let releases: Vec<Value> = serde_json::from_slice(&answer).map_err(|_| problem())?;
@@ -147,6 +147,9 @@ impl Updates {
             .filter(|release| release["draft"] != true)
             .filter_map(|release| {
                 let version = Version::parse(release["tag_name"].as_str()?.strip_prefix('v')?).ok()?;
+                if !meant_for(here, &version, release["prerelease"] == true) {
+                    return None;
+                }
                 // Version 1 is in the same list, without this file.
                 let package = release["assets"].as_array()?.iter().find(|asset| asset["name"] == PACKAGE)?;
                 let text = |name: &str| package[name].as_str().map(String::from);
@@ -192,6 +195,11 @@ impl Updates {
         }
         Ok(())
     }
+}
+
+/// Only someone who already has a pre-release gets the next one.
+fn meant_for(here: &Version, version: &Version, prerelease: bool) -> bool {
+    !here.pre.is_empty() || (version.pre.is_empty() && !prerelease)
 }
 
 /// Adds a version next to the others. It's either there completely or not at all, whatever happens to the PC.
@@ -241,4 +249,21 @@ fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000); // CREATE_NO_WINDOW
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finished_version_never_gets_a_pre_release() {
+        let meant = |here: &str, version: &str, prerelease| meant_for(&Version::parse(here).unwrap(), &Version::parse(version).unwrap(), prerelease);
+        assert!(meant("2.0.0-alpha.7", "2.0.0-alpha.8", true));
+        assert!(meant("2.0.0-alpha.7", "2.0.0", false));
+        assert!(meant("2.0.0", "2.0.1", false));
+        assert!(!meant("2.0.0", "2.1.0-alpha.1", true));
+        // Either sign is enough.
+        assert!(!meant("2.0.0", "2.1.0-alpha.1", false));
+        assert!(!meant("2.0.0", "2.1.0", true));
+    }
 }

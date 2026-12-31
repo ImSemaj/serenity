@@ -34,4 +34,18 @@ $picture.Save("$root\target\start.png")
 Get-Content $log
 if (@($app).Count -ne 1 -or $app.Path -eq $program) { throw "Serenity isn't open: $($app.Path)" }
 if (Select-String 'qrc:/', 'mpv', 'Failed' $log) { throw 'Something is wrong on the screens.' }
+# A second one leaves it to the first, and brings its window back.
+Add-Type -Name Window -Namespace Check -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+[DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+'@
+$null = [Check.Window]::ShowWindow($app.MainWindowHandle, 6) # Minimize
+Start-Sleep 2
+if (-not [Check.Window]::IsIconic($app.MainWindowHandle)) { throw "It couldn't be minimized." }
+Start-Process $program
+Start-Sleep 6
+$open = @(Get-Process serenity-rust -ErrorAction SilentlyContinue)
+if ($open.Count -ne 1 -or $open[0].Id -ne $app.Id) { throw "$($open.Count) copies are open." }
+if ([Check.Window]::IsIconic($app.MainWindowHandle) -or -not [Check.Window]::IsZoomed($app.MainWindowHandle)) { throw "The first one didn't come back." }
 Stop-Process $app

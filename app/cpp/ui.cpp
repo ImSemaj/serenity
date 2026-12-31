@@ -1,11 +1,14 @@
 #include "ui.h"
 #include <QAbstractNativeEventFilter>
-#include <QTimer>
 #include <QClipboard>
+#include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QOpenGLFramebufferObject>
@@ -14,6 +17,9 @@
 #include <QQuickOpenGLUtils>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStandardPaths>
+#include <QThread>
+#include <QTimer>
 #include <QUrlQuery>
 #include <clocale>
 #include <mpv/client.h>
@@ -31,6 +37,8 @@
 
 extern "C" {
 void core_call(const char *method, const char *args, quint64 id);
+bool core_claim();
+void core_open();
 void *core_start_player();
 void core_surface_ready();
 unsigned char *core_picture(const char *name, unsigned width, size_t *length);
@@ -226,7 +234,16 @@ double Core::refreshRate(QWindow *window) const {
     return window->screen() ? window->screen()->refreshRate() : 0;
 }
 
+void Core::show(const QByteArray &token) {
+    if (!window) return;
+    if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token);
+    if (window->windowStates().testFlag(Qt::WindowMinimized)) window->setWindowStates(window->windowStates().setFlag(Qt::WindowMinimized, false));
+    window->raise();
+    window->requestActivate();
+}
+
 void Core::watch(QWindow *window) {
+    this->window = window;
     window->installEventFilter(this);
 #ifdef Q_OS_WIN
     // Windows only snaps, animates and shades windows with a frame. This one counts as having one, and Qt keeps it from being drawn.
@@ -352,7 +369,59 @@ static void includeResources() {
     Q_INIT_RESOURCE(all);
 }
 
-extern "C" int ui_run(int argc, const char *const *argv) {
+/** Where a second copy finds the first one. Each folder with settings has its own. */
+static QString doorOf(const char *folder) {
+    const QString name = "serenity-" + QString::fromLatin1(QCryptographicHash::hash(folder, QCryptographicHash::Sha256).toHex().left(16));
+#ifdef Q_OS_WIN
+    return name;
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/" + name;
+#endif
+}
+
+/** Asks the copy that's already open to come forward. False when there is none, and this one is it. */
+static bool openElsewhere(const QString &door, const QByteArray &token) {
+    QElapsedTimer waited;
+    waited.start();
+    while (!core_claim()) {
+        QLocalSocket other;
+        other.connectToServer(door);
+        if (other.waitForConnected(500)) {
+#ifdef Q_OS_WIN
+            AllowSetForegroundWindow(ASFW_ANY); // Only what was just opened may do this, so it passes it on.
+#endif
+            other.write(token + '\n');
+            if (other.waitForReadyRead(2000)) return true;
+        }
+        // It doesn't answer while it closes. That's over soon, and then it's this one's turn.
+        if (waited.elapsed() > 10000) return true;
+        QThread::msleep(100);
+    }
+    return false;
+}
+
+/** Listens for other copies. */
+static void answerTheDoor(QLocalServer &server, const QString &door) {
+    server.setSocketOptions(QLocalServer::UserAccessOption);
+    QObject::connect(&server, &QLocalServer::newConnection, &server, [&server] {
+        while (QLocalSocket *other = server.nextPendingConnection()) {
+            QObject::connect(other, &QLocalSocket::disconnected, other, &QObject::deleteLater);
+            const auto hear = [other] {
+                if (!other->canReadLine()) return;
+                core->show(other->readLine().trimmed());
+                other->write("1");
+                other->disconnectFromServer();
+            };
+            QObject::connect(other, &QLocalSocket::readyRead, other, hear);
+            hear();
+        }
+    });
+    QLocalServer::removeServer(door); // Left behind by a crash. Nobody else can be listening there.
+    if (!server.listen(door)) qWarning() << "Another copy won’t find this one:" << server.errorString();
+}
+
+extern "C" int ui_run(int argc, const char *const *argv, const char *folder) {
+    const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN"); // Qt uses it up.
     includeResources();
     // Once a picture is on the graphics card, there's no use for a second copy in memory.
     qputenv("QSG_TRANSIENT_IMAGES", "1");
@@ -373,6 +442,9 @@ extern "C" int ui_run(int argc, const char *const *argv) {
     font.setHintingPreference(QFont::PreferNoHinting);
     app.setFont(font);
 
+    const QString door = doorOf(folder);
+    if (openElsewhere(door, token)) return 0;
+    core_open();
     core = new Core; // Never deleted: the core’s threads can still be talking to it while everything closes.
     player = static_cast<mpv_handle *>(core_start_player());
     qmlRegisterSingletonInstance("Serenity", 1, 0, "Core", core);
@@ -380,10 +452,13 @@ extern "C" int ui_run(int argc, const char *const *argv) {
 
     int code = 1;
     {
+        QLocalServer server;
+        answerTheDoor(server, door);
         QQmlApplicationEngine engine;
         engine.addImageProvider("art", new Art);
         engine.load(QUrl("qrc:/qml/Main.qml"));
         if (!engine.rootObjects().isEmpty()) code = app.exec();
+        server.close();
         core_close();
         // The window goes before mpv does, because it holds what mpv draws on.
     }

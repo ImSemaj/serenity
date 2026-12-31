@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p serenity-rust/bin serenity-rust/app/assets
           cp install.sh LICENSE serenity-rust/
+          python3 licenses.py serenity-rust/LICENSE-rust.txt
           cp app/assets/icon.png serenity-rust/app/assets/
           cp app/assets/fonts/OFL.txt serenity-rust/LICENSE-font.txt
           cp target/release/serenity serenity-rust/bin/
@@ -48,6 +49,25 @@ jobs:
           cat start.log
           # Still open when time ran out, and no complaints from a screen.
           [ "$code" = 124 ] && ! grep "qrc:/" start.log
+      - name: Check that a second copy leaves it to the first
+        env:
+          SERENITY_DATA: ${{ runner.temp }}/twice
+          SERENITY_NO_KEYRING: 1
+          SERENITY_NO_SOUND: 1
+          DISPLAY: ":77"
+        run: |
+          Xvfb :77 &
+          sleep 2
+          program="$RUNNER_TEMP/home/.local/bin/serenity-rust"
+          "$program" & first=$!
+          sleep 6
+          timeout 5 "$program" # Closes by itself, and without an error.
+          kill -0 $first
+          # After a crash, the next one opens as usual.
+          kill -9 $first
+          code=0
+          timeout 6 "$program" || code=$?
+          [ "$code" = 124 ]
       - uses: actions/upload-artifact@v7
         with:
           path: serenity-rust.tar.gz
