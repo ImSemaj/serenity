@@ -284,7 +284,7 @@ Window {
                 Field { id: search; visible: app.account !== null; width: Theme.fluid(150, 0.13 * Theme.width, 420); implicitHeight: 44; corner: 22; placeholderText: "Search"; background: Rectangle { radius: 22; color: Qt.rgba(0.03, 0.05, 0.07, 0.5); border.width: search.activeFocus ? 2 : 0; border.color: "#ffffff" } onTextEdited: app.find(text); Keys.onEscapePressed: { text = ""; if (app.at === "search") app.back(); content.forceActiveFocus() } Accessible.name: "Search your library" }
                 Btn { visible: app.account !== null; kind: "bare"; round: true; icon: "gear"; iconSize: 24; tip: "Settings"; on: app.at === "settings"; onClicked: if (app.at !== "settings") app.go({ at: "settings" }) }
                 Item { width: 10; height: 1 }
-                Btn { kind: "bare"; round: true; icon: "minimize"; iconSize: 16; tip: "Minimize"; activeFocusOnTab: false; onClicked: app.showMinimized() }
+                Btn { kind: "bare"; round: true; icon: "minimize"; iconSize: 16; tip: "Minimize"; activeFocusOnTab: false; onClicked: Core.minimize(app) }
                 Btn { kind: "bare"; round: true; icon: "maximize"; iconSize: 14; tip: "Maximize"; activeFocusOnTab: false; onClicked: app.toggleMaximized() }
                 Btn { kind: "bare"; round: true; icon: "close"; iconSize: 16; tip: "Close"; activeFocusOnTab: false; onClicked: app.close() }
             }

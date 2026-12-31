@@ -36,11 +36,14 @@ if (@($app).Count -ne 1 -or $app.Path -eq $program) { throw "Serenity isn't open
 if (Select-String 'qrc:/', 'mpv', 'Failed' $log) { throw 'Something is wrong on the screens.' }
 # A second one leaves it to the first, and brings its window back.
 Add-Type -Name Window -Namespace Check -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
 [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
 [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
 '@
-$null = [Check.Window]::ShowWindow($app.MainWindowHandle, 6) # Minimize
+# With Serenity's own button, because Windows' way of minimizing isn't the same.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$named = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'Minimize'
+$button = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).FindFirst('Descendants', $named)
+$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Start-Sleep 2
 if (-not [Check.Window]::IsIconic($app.MainWindowHandle)) { throw "It couldn't be minimized." }
 Start-Process $program

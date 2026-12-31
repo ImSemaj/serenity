@@ -1,6 +1,6 @@
 import QtQuick
 
-/* Darkens the left and the bottom of a big picture, so text stays readable. */
+/* Darkens the left and the bottom of a big picture, so text stays readable, and the top a little for the buttons there. */
 Item {
     anchors.fill: parent
     Rectangle {
@@ -18,6 +18,15 @@ Item {
         gradient: Gradient {
             GradientStop { position: 0; color: Theme.tint(0) }
             GradientStop { position: 1; color: Theme.tint(1) }
+        }
+    }
+    Rectangle {
+        width: parent.width
+        height: Math.min(150, parent.height)
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.tint(0.62) }
+            GradientStop { position: 0.45; color: Theme.tint(0.4) }
+            GradientStop { position: 1; color: Theme.tint(0) }
         }
     }
 }
