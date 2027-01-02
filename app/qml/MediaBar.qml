@@ -7,6 +7,7 @@ Item {
     property var titles: []
     property var watching: []
     property int at: 0
+    onTitlesChanged: if (at >= titles.length) at = 0
     property bool active: true
     property bool expected: false
     readonly property var title: titles.length ? titles[at % titles.length] : null
