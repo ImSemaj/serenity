@@ -90,6 +90,8 @@ struct Current {
     started: bool,
     audio: Option<i64>,
     subtitles: Option<i64>,
+    /// The subtitle file that was asked for last and isn't here yet. A newer choice clears it.
+    loading: Option<i64>,
     /// mpv's numbers for subtitle files that were added.
     added: HashMap<i64, String>,
     next: Option<Title>,
@@ -340,7 +342,7 @@ impl Worker {
         self.current = Some(Current {
             serial: self.serial, entry, loaded: false, position_ms: start.start_ms, duration_ms: start.title.runtime_ms, buffered_ms: 0, paused: false, waiting: true, started: false,
             audio: start.chosen.audio.as_ref().map(|track| track.index), subtitles: start.chosen.subtitles.as_ref().map(|track| track.index),
-            added: HashMap::new(), next: None, segments: Vec::new(), segment: None, skipped: Vec::new(), reported: Instant::now(), shown: -1, seen: None, began: now_ms(), log, tracks, start,
+            loading: None, added: HashMap::new(), next: None, segments: Vec::new(), segment: None, skipped: Vec::new(), reported: Instant::now(), shown: -1, seen: None, began: now_ms(), log, tracks, start,
         });
         self.live.store(true, Ordering::Release);
         self.show();
@@ -531,6 +533,9 @@ impl Worker {
             // Only counts as picked once it has loaded.
             return self.add_subtitles(track.index);
         }
+        if kind == TrackKind::Subtitles {
+            current.loading = None;
+        }
         self.select(kind, track.as_ref());
         self.remember(kind, track.as_ref());
         self.show();
@@ -560,8 +565,9 @@ impl Worker {
 
     /// Downloading a subtitle file can take a while, so playback carries on meanwhile.
     fn add_subtitles(&mut self, index: i64) {
-        let Some(current) = self.current.as_ref() else { return };
+        let Some(current) = self.current.as_mut() else { return };
         let Some(subtitle) = current.start.info.external_subtitles.iter().find(|each| each.index == index).cloned() else { return };
+        current.loading = Some(index);
         let (serial, mpv, messages) = (current.serial, self.mpv.clone(), self.messages.clone());
         std::thread::spawn(move || {
             let added = mpv.command(&["sub-add", &subtitle.url, "select", &subtitle.title, &subtitle.language]);
@@ -574,7 +580,17 @@ impl Worker {
         let Some(current) = self.current.as_mut().filter(|current| current.serial == serial) else { return };
         let Some(track) = current.tracks.iter().find(|track| track.index == index).cloned() else { return };
         let by_hand = current.subtitles != Some(index);
+        let wanted = current.loading == Some(index);
+        if wanted {
+            current.loading = None;
+        }
         match id {
+            Some(id) if !wanted => {
+                // mpv just switched to it, but something else was picked in the meantime.
+                current.added.insert(index, id);
+                let now = current.tracks.iter().find(|track| Some(track.index) == current.subtitles).cloned();
+                self.select(TrackKind::Subtitles, now.as_ref());
+            }
             Some(id) => {
                 current.added.insert(index, id);
                 self.select(TrackKind::Subtitles, Some(&track));
@@ -587,7 +603,9 @@ impl Worker {
                 if !by_hand {
                     current.subtitles = None;
                 }
-                (self.notify)(Notice::Show("warning", json!({ "message": format!("Couldn’t load the {} file.", track.label) })));
+                if wanted {
+                    (self.notify)(Notice::Show("warning", json!({ "message": format!("Couldn’t load the {} file.", track.label) })));
+                }
             }
         }
         self.show();

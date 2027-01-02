@@ -497,6 +497,24 @@ fn remembers_a_picked_track_for_the_show_and_ignores_one_that_fails() {
 }
 
 #[test]
+fn a_subtitle_file_that_loads_late_never_replaces_a_newer_choice() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::signed_in(&data, &server);
+    desk.play("ep1", 0);
+    desk.playing("ep1");
+    server.state().slow_subtitles = Some(Duration::from_secs(1));
+    desk.call("pick-track", json!({ "kind": "subtitles", "index": 4 }));
+    until("the file", || server.state().requests.iter().any(|request| request.contains("/Subtitles/")).then_some(()));
+    desk.call("pick-track", json!({ "kind": "subtitles", "index": -1 }));
+    let mpv = &desk.app.playback().unwrap().mpv;
+    until("the file in mpv", || mpv.get("track-list").filter(|tracks| tracks.contains("Signs & Songs")));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((mpv.get("sid").unwrap().as_str(), &desk.last("playing").unwrap()["subtitlesIndex"]), ("no", &json!(-1)));
+    desk.call("next", json!({}));
+    until("none in the next one either", || desk.last("playing").filter(|now| now["item"]["id"] == "ep2" && now["loaded"] == true && now["subtitlesIndex"] == -1));
+}
+
+#[test]
 fn keeps_the_token_out_of_addresses_and_reports() {
     let (server, data) = (Fake::start(), folder());
     let desk = Desk::signed_in(&data, &server);

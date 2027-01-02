@@ -46,7 +46,8 @@ Page {
             page.settled = true
             if (first) app.ask("opened", { what: "all of Home" })
         }))
-        if (app.settings.source !== "recent") app.ask("featured", {}, fresh(value => { if (!page.chosen.length || app.settings.source !== page.chosenFrom) { page.chosen = value; page.chosenFrom = app.settings.source } }))
+        const from = [app.settings.source, ...used].sort().join()
+        if (app.settings.source !== "recent") app.ask("featured", {}, fresh(value => { if (!page.chosen.length || from !== page.chosenFrom) { page.chosen = value; page.chosenFrom = from } }))
     }
 
     Connections {

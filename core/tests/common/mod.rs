@@ -26,6 +26,8 @@ pub struct State {
     pub down: bool,
     pub fail_reports: bool,
     pub fail_subtitles: bool,
+    /// Holds back the next subtitle file for this long.
+    pub slow_subtitles: Option<Duration>,
     /// Breaks the stream off here, and then stays down.
     pub cut_after: Option<usize>,
     /// Sends text where the video should be.
@@ -166,8 +168,9 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) -> Option<()> {
         return reply(request, 200, json!({}));
     }
     if path.contains("/Subtitles/") {
-        let failing = guard.fail_subtitles;
+        let (failing, wait) = (guard.fail_subtitles, guard.slow_subtitles.take());
         drop(guard);
+        std::thread::sleep(wait.unwrap_or_default());
         return if failing { reply(request, 500, json!({})) } else { { let text = include_bytes!("../media/external.srt"); send(request, 200, "", text.len(), text) } };
     }
     if path.starts_with("/Videos/") {
