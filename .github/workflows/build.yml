@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [v2]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -146,5 +146,6 @@ jobs:
             echo "Version $version is already out."
             exit 0
           fi
-          # Always a pre-release: version 1 looks for updates in the same place, and skips those.
-          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe serenity-rust-windows.tar.gz --prerelease --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes
+          # Something like 2.1.0-alpha.1 only goes to copies that are a pre-release themselves.
+          case $version in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe serenity-rust-windows.tar.gz "$kind" --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes

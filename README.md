@@ -2,23 +2,29 @@
 
 A clean Jellyfin desktop app for Linux and Windows. Video plays through mpv inside Serenity's own window, so files play as they are and styled anime subtitles look right.
 
-This branch is version 2, a rewrite in Rust that isn't finished. [Version 1](https://github.com/ImSemaj/serenity/tree/main) is the one to install.
+## Features
 
-## Not here yet
+- **Home:** a media bar, Continue watching, Recently added, and a row for each library you choose
+- **Can't decide?** Serenity suggests something that fits the time you have
+- **Libraries:** sorting, filtering and search
+- **Details pages:** seasons, cast, ratings, similar titles and the rest of a collection
+- **Audio and subtitles:** languages for each library, remembered for each show if you change them. Styled (ASS) subtitles come first, and their size is adjustable
+- **Episodes:** plays the next one by itself, and skips intros and recaps
+- **AniList:** updates your list when you finish something
+- **Discord:** shows what you're watching
+- **Media keys** and the desktop's own playback controls
+- **Your place is safe:** if the server drops, your position is kept and sent later
+- **Looks:** dark, OLED black, or colors that match the artwork
+- **mpv:** uses the shaders and other settings in your `mpv.conf`, but not user scripts
+- **Updates:** installs new versions by itself, if you let it
 
-- User scripts from mpv. Shaders and other settings in `mpv.conf` are used
-
-## Try it
+## Install
 
 You need an account on a Jellyfin 12 server. Skipping intros needs the [Intro Skipper](https://github.com/intro-skipper/intro-skipper) plugin on the server.
 
-Version 2 keeps its own settings, so version 1 keeps working beside it.
-
 ### Windows
 
-Download `serenity-rust-setup.exe` from the newest 2.0 version in [Releases](https://github.com/ImSemaj/serenity/releases) that has one, and run it. mpv is included. Windows warns that it doesn't know the publisher, because the installer isn't signed: choose **More info**, then **Run anyway**.
-
-It's in the Start menu as **Serenity (Rust)**, and installs new versions by itself, if you let it.
+Download `serenity-rust-setup.exe` from the [newest version](https://github.com/ImSemaj/serenity/releases/latest) and run it. mpv is included. Windows warns that it doesn't know the publisher, because the installer isn't signed: choose **More info**, then **Run anyway**.
 
 ### Linux
 
@@ -28,15 +34,21 @@ Install mpv and Qt from your package manager. On CachyOS:
 sudo pacman -S --needed qt6-base qt6-declarative qt6-wayland mpv
 ```
 
-Then download `serenity-rust.tar.gz` from the newest 2.0 version in [Releases](https://github.com/ImSemaj/serenity/releases), and run this next to it:
+Then download `serenity-rust.tar.gz` from the [newest version](https://github.com/ImSemaj/serenity/releases/latest), and run this next to it:
 
 ```
 tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 ```
 
-It's in your app menu as **Serenity (Rust)**, and installs new versions by itself, if you let it.
+Serenity is in your app menu after that.
 
-To build it yourself, see [DEVELOPMENT.md](DEVELOPMENT.md).
+### Coming from version 1
+
+Version 1 doesn't update itself to version 2, so this takes a few steps:
+
+1. Open version 1 once while it can reach your server, in case it still has a position to send.
+2. Remove version 1. Both are called Serenity, so on Windows its uninstaller would take version 2 out of the Start menu.
+3. Install version 2 as above, sign in, and choose your settings again. What you've watched is on your server, so that stays.
 
 ## Privacy
 
@@ -56,6 +68,10 @@ To build it yourself, see [DEVELOPMENT.md](DEVELOPMENT.md).
 ## AI disclosure
 
 Serenity was made with AI. Claude, by Anthropic, wrote the code, the tests, the icon and this page. Codex, by OpenAI, helped plan version 2 and now reviews new changes, but it hasn't reviewed all the code that was already here. I decide what goes in and try it on my own server. It has automated tests, but no professional has reviewed its security.
+
+## Building it yourself
+
+See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## License
 

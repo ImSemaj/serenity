@@ -1,9 +1,10 @@
-; Installs what package.ps1 gathered, for one account and without an administrator. Version 1 keeps working beside it.
+; Installs what package.ps1 gathered, for one account and without an administrator.
 ; Every version has a folder of its own, and the launcher opens the newest. Updates add a folder, so AppId and DefaultDirName can't change.
+; The files are called serenity-rust, because copies that are already installed look for that name when they update.
 ; iscc /DVersion=2.0.0 windows\installer.iss
 [Setup]
 AppId={{6F0C3B52-6C0E-4D0B-9B57-2B1C6E3D9A41}
-AppName=Serenity (Rust)
+AppName=Serenity
 AppVersion={#Version}
 AppPublisher=ImSemaj
 AppPublisherURL=https://github.com/ImSemaj/serenity
@@ -17,12 +18,16 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 SetupIconFile=..\app\icon.ico
 UninstallDisplayIcon={app}\serenity-rust.exe
-UninstallDisplayName=Serenity (Rust)
+UninstallDisplayName=Serenity
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir=..\target
 OutputBaseFilename=serenity-rust-setup
+
+[InstallDelete]
+; The name before 2.0.0.
+Type: files; Name: "{autoprograms}\Serenity (Rust).lnk"
 
 [UninstallDelete]
 ; Updates add folders that the installer doesn't know about.
@@ -35,7 +40,7 @@ Source: "..\target\release\serenity-launcher.exe"; DestDir: "{app}"; DestName: "
 Source: "..\target\serenity-rust\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Serenity (Rust)"; Filename: "{app}\serenity-rust.exe"; AppUserModelID: "ImSemaj.SerenityRust"
+Name: "{autoprograms}\Serenity"; Filename: "{app}\serenity-rust.exe"; AppUserModelID: "ImSemaj.SerenityRust"
 
 [Run]
 Filename: "{app}\serenity-rust.exe"; Description: "Open Serenity"; Flags: nowait postinstall skipifsilent

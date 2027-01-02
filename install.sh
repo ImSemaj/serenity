@@ -1,5 +1,6 @@
 #!/bin/sh
-# Adds Serenity (Rust) to your app menu, for your account only. Run it again to update.
+# Adds Serenity to your app menu, for your account only. Run it again to update.
+# The files are called serenity-rust, because copies that are already installed look for that name when they update.
 set -e
 cd "$(dirname "$0")"
 program=target/release/serenity
@@ -16,7 +17,7 @@ mkdir -p "$HOME/.local/share/applications"
 cat > "$HOME/.local/share/applications/serenity-rust.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Serenity (Rust)
+Name=Serenity
 Comment=Watch your Jellyfin library
 Exec=$HOME/.local/bin/serenity-rust
 Icon=serenity-rust
@@ -29,4 +30,4 @@ done
 # Last, so the old one stays if anything before this fails. It goes next to the old one first, so there's always a whole one.
 install -Dm755 "$program" "$HOME/.local/bin/serenity-rust.new"
 mv -f "$HOME/.local/bin/serenity-rust.new" "$HOME/.local/bin/serenity-rust"
-echo "Done. Open Serenity (Rust) from your app menu, or run: $HOME/.local/bin/serenity-rust"
+echo "Done. Open Serenity from your app menu, or run: $HOME/.local/bin/serenity-rust"

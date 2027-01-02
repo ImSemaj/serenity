@@ -58,6 +58,6 @@ fn main() {
             println!("cargo:rustc-link-lib={library}");
         }
         println!("cargo:rerun-if-changed=icon.ico");
-        winresource::WindowsResource::new().set_icon("icon.ico").set("ProductName", "Serenity (Rust)").set("FileDescription", "Serenity (Rust)").compile().unwrap();
+        winresource::WindowsResource::new().set_icon("icon.ico").set("ProductName", "Serenity").set("FileDescription", "Serenity").compile().unwrap();
     }
 }

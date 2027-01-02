@@ -47,7 +47,7 @@ impl GitHub {
     fn release(&self, version: &str, package: &[u8]) {
         let digest: String = Sha256::digest(package).iter().map(|byte| format!("{byte:02x}")).collect();
         let asset = json!({ "name": PACKAGE, "browser_download_url": format!("{}/download", self.url), "digest": format!("sha256:{digest}") });
-        self.releases.lock().unwrap().as_array_mut().unwrap().push(json!({ "tag_name": format!("v{version}"), "draft": false, "prerelease": true, "assets": [asset] }));
+        self.releases.lock().unwrap().as_array_mut().unwrap().push(json!({ "tag_name": format!("v{version}"), "draft": false, "prerelease": version.contains('-'), "assets": [asset] }));
     }
 
     fn downloads(&self) -> usize {
@@ -163,12 +163,12 @@ fn until(app: &App, state: &str) -> Value {
 #[test]
 fn installs_the_newest_version_by_itself() {
     let pc = Pc::new();
-    let new = "Serenity 99.0.0-alpha.10";
+    let new = "Serenity 99.10.0";
     let package = pc.package(Some(new));
     let server = GitHub::start(package.clone());
-    server.release("99.0.0-alpha.9", &package);
-    server.release("99.0.0-alpha.10", &package);
-    server.release("2.0.0-alpha.1", &package);
+    server.release("99.9.0", &package);
+    server.release("99.10.0", &package);
+    server.release("1.9.0", &package);
     // Version 1 has no such file, and a draft isn't out yet.
     let mut others = server.releases.lock().unwrap();
     others.as_array_mut().unwrap().push(json!({ "tag_name": "v100.0.0", "draft": false, "assets": [{ "name": "latest.yml" }] }));
@@ -178,19 +178,19 @@ fn installs_the_newest_version_by_itself() {
     drop(others);
 
     let app = pc.open(&server, pc.installed());
-    assert_eq!(until(&app, "installed")["version"], "99.0.0-alpha.10");
-    assert_eq!(says(&pc.newest("99.0.0-alpha.10")), new);
+    assert_eq!(until(&app, "installed")["version"], "99.10.0");
+    assert_eq!(says(&pc.newest("99.10.0")), new);
     if cfg!(windows) {
         // Next to the one that's open, which is left alone.
         assert_eq!(says(&pc.installed()), OLD);
-        assert_eq!(fs::read_to_string(pc.version("99.0.0-alpha.10").with_file_name("looks").join("button.txt")).unwrap(), "round");
+        assert_eq!(fs::read_to_string(pc.version("99.10.0").with_file_name("looks").join("button.txt")).unwrap(), "round");
     } else {
         assert!(pc.home.join(".local/share/applications/serenity-rust.desktop").exists());
     }
     assert!(!pc.home.join("cache/update").exists(), "it left the download behind");
     // Nothing more to do until it restarts.
     app.call("check-updates", &json!({ "install": true })).unwrap();
-    assert_eq!((until(&app, "installed")["version"].clone(), server.downloads()), (json!("99.0.0-alpha.10"), 1));
+    assert_eq!((until(&app, "installed")["version"].clone(), server.downloads()), (json!("99.10.0"), 1));
     assert_eq!(app.opens_next(), None);
     app.call("restart", &json!({})).unwrap();
     // On Windows that's the launcher, which picks the newest.

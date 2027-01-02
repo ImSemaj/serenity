@@ -1,8 +1,12 @@
 # Installs Serenity, and checks that it opens without anything from this PC's Qt or mpv.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+$menu = [Environment]::GetFolderPath('Programs')
+New-Item "$menu\Serenity (Rust).lnk" -Force | Out-Null # What the alphas were called.
 $setup = Start-Process "$root\target\serenity-rust-setup.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
 if ($setup.ExitCode) { throw "The installer failed ($($setup.ExitCode))." }
+$links = (Get-ChildItem $menu -Filter 'Serenity*.lnk').Name
+if ("$links" -ne 'Serenity.lnk') { throw "The Start menu has: $links" }
 $program = "$env:LOCALAPPDATA\Programs\serenity-rust\serenity-rust.exe"
 $log = "$root\target\start.log"
 

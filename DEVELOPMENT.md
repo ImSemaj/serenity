@@ -37,9 +37,11 @@ tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
 
 ## Put out a new version
 
-Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `v2`. GitHub then builds it and publishes it as a pre-release, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
+Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `main`. GitHub then builds and publishes it, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
 
-It has to stay a pre-release for now. Version 1 looks for its updates in the same list, and only skips pre-releases.
+To try something out first, use a version like `2.1.0-alpha.1`. That becomes a pre-release, and only copies that are a pre-release themselves install it.
+
+The app is called Serenity, but its packages, folders and programs are called `serenity-rust`, from when it was made beside version 1. Installed copies look for those names when they update, so they have to stay.
 
 ## Where things are
 

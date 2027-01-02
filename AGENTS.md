@@ -1,13 +1,13 @@
 # Serenity
 
-A Jellyfin desktop app that plays everything through mpv. This is version 2, for Linux and Windows. It's a small personal project, so prefer the simplest change that works.
+A Jellyfin desktop app that plays everything through mpv. It runs on Linux and Windows. It's a small personal project, so prefer the simplest change that works.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) has the setup, the commands and what each file does.
 
 ## Where the project is heading
 
-- `v2` is this version: a rewrite in Rust, with Qt Quick for the screens and libmpv drawing the video inside Serenity's own window. Each change is a pull request into `v2`.
-- `main` is version 1: Electron, React and TypeScript, with mpv in its own window. It has its own `AGENTS.md`, and gets fixes, not big new features or refactors.
+- `main` is version 2: Rust, with Qt Quick for the screens and libmpv drawing the video inside Serenity's own window. Each change is a pull request into `main`.
+- Version 1 was Electron, with mpv in its own window. It's finished, and its code is under the `v1.6.0` tag.
 
 ## Before you finish a change
 
@@ -54,7 +54,8 @@ Don't suggest or build these: light mode, HDR, transcoding, offline downloads, L
 ### Updates
 
 - An update only replaces the installed copy after its checksum matches and it has run once with `--version`. Anything that fails leaves the old copy working. On Windows, a new version only ever adds a folder.
-- Version 2 is only published as a pre-release, because version 1 would otherwise see it as its own update.
+- A version like `2.1.0-alpha.1` is published as a pre-release, and only copies that are a pre-release themselves install it. Anything else goes to everyone.
+- The packages, folders and programs keep the name `serenity-rust`, although the app is called Serenity. Installed copies look for those names, and would stop updating.
 
 ### Licenses
 
