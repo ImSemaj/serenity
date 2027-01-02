@@ -219,6 +219,19 @@ fn a_slow_older_stop_never_lands_last() {
 }
 
 #[test]
+fn starting_over_waits_for_an_older_stop_that_is_on_its_way() {
+    let (server, data) = (Fake::start(), folder());
+    let desk = Desk::signed_in(&data, &server);
+    outbox_for(&desk, &data, &server, 20_000);
+    server.state().slow_stop = Some(Duration::from_secs(2));
+    let desk = Desk::open(&data);
+    until("catching up", || server.state().requests.iter().any(|request| request.ends_with("/Stopped")).then_some(()));
+    desk.call("play", json!({ "title": card("film", 20_000), "fromStart": true }));
+    let order = until("both", || Some(server.state().reports.iter().map(|report| report.kind).filter(|kind| *kind != "progress").collect::<Vec<_>>()).filter(|kinds| kinds.len() == 2));
+    assert_eq!(order, ["stop", "start"]);
+}
+
+#[test]
 fn the_newest_viewing_wins_across_a_restart() {
     let (server, data) = (Fake::start(), folder());
     let james = person(&server, "james");

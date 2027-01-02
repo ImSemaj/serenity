@@ -410,8 +410,12 @@ impl App {
     }
 
     /// Where to start. The server's own answer after everything waiting has reached it, never a card that may be old.
-    fn position(&self, jellyfin: &Jellyfin, title: &Title) -> i64 {
+    fn position(&self, jellyfin: &Jellyfin, title: &Title, from_start: bool) -> i64 {
+        // Also when starting over, or an older position that's on its way could land after the new one.
         self.outbox.flush(jellyfin);
+        if from_start {
+            return 0;
+        }
         // Still waiting means the server is down or busy, and this PC knows better.
         self.outbox.place_of(jellyfin, &title.id).unwrap_or_else(|| jellyfin.title(&title.id).map_or(title.resume_ms, |now| now.resume_ms))
     }
@@ -447,7 +451,7 @@ impl App {
         let (position, info, library) = std::thread::scope(|scope| {
             let info = scope.spawn(|| jellyfin.play_info(&title.id));
             let library = scope.spawn(|| jellyfin.library_of(title).ok().flatten());
-            let position = if from_start { 0 } else { self.position(jellyfin, title) };
+            let position = self.position(jellyfin, title, from_start);
             (position, info.join(), library.join().unwrap_or_default())
         });
         let info = info.unwrap_or_else(|_| Err(Friendly::new("Something went wrong. Try again.")))?;
