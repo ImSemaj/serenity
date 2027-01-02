@@ -1,55 +1,82 @@
 # Working on Serenity
 
-Needs Node 24 and [mpv](https://mpv.io/installation/).
+Rust runs everything, Qt Quick draws the screens, and libmpv draws the video in the same window.
+
+On CachyOS:
 
 ```
-npm ci
-npm run dev
+sudo pacman -S --needed rust qt6-base qt6-declarative qt6-wayland mpv
+cargo build --release
+./target/release/serenity
+```
+
+On Windows, install [Rust](https://rustup.rs), [Python](https://www.python.org), Visual Studio's C++ build tools and [7-Zip](https://www.7-zip.org), with `7z` on your path. Then, in PowerShell:
+
+```
+.\windows\get-qt.ps1
+.\windows\get-mpv.ps1
+$env:QMAKE = "$pwd\target\qt\bin\qmake.exe"
+$env:MPV_LIB_DIR = "$pwd\target\mpv"
+$env:MPV_INCLUDE_DIR = "$pwd\target\mpv\include"
+cargo build --release
+.\windows\package.ps1
+.\target\serenity-rust\serenity-rust.exe
 ```
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Runs the tests, including playback against the real mpv |
-| `npm run typecheck` | Checks the types |
-| `npm run dist:win` | Builds the Windows installer into `dist/` |
-| `npm run dist:linux` | Builds the Linux AppImage into `dist/` |
+| `cargo test` | Runs the tests, including playback against the real mpv and a stand-in Jellyfin server |
+| `cargo clippy --all-targets` | Checks the code for common mistakes |
+| `./install.sh` | Adds the built app to your app menu. Run it again to update |
 
-Every push to `main`, and every pull request that changes more than the docs, is tested and built for both on GitHub. Each build is opened to check it starts, and kept for a few days.
+GitHub runs the tests and builds the app on every pull request, and checks that it starts. To try that build, open the pull request's **Checks** tab, then **Build**, and download `serenity-rust-setup.exe` for Windows or `serenity-rust.tar.gz` for Linux under **Artifacts**. They're kept for two weeks. On Linux, then run:
+
+```
+tar -xzf serenity-rust.tar.gz && ./serenity-rust/install.sh
+```
 
 ## Put out a new version
 
-1. Raise `version` in `package.json` and push it to `main`.
-2. Publish a release on GitHub with a new tag that matches, such as `v1.3.0`.
+Raise `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and merge that into `main`. GitHub then builds and publishes it, and every installed copy finds it within 6 hours. A merge that leaves the version alone publishes nothing.
 
-GitHub then builds both apps and attaches them. Serenity only offers a version once its files are attached.
+To try something out first, use a version like `2.1.0-alpha.1`. That becomes a pre-release, and only copies that are a pre-release themselves install it.
 
-While this repo is private, Serenity needs a GitHub key that can only read it to get updates. Settings > App has the link to make one. Once the repo is public, updates work without a key.
+The app is called Serenity, but its packages, folders and programs are called `serenity-rust`, from when it was made beside version 1. Installed copies look for those names when they update, so they have to stay.
 
 ## Where things are
 
-| Folder | Holds |
+| Place | Holds |
 | --- | --- |
-| `src/main` | Everything that touches Jellyfin, mpv or the sign-in |
-| `src/main/playback.ts` | Keeps mpv and Jellyfin in step |
-| `src/main/outbox.ts` | Keeps your place safe while the server is down |
-| `src/main/anilist.ts` | Updates AniList when you finish something |
-| `src/main/anime-ids.ts` | Works out which AniList entry an episode belongs to |
-| `src/main/updates.ts` | Finds, downloads and installs new versions |
-| `src/main/discord.ts` | Shows what's playing on Discord |
-| `src/main/art.ts` | Loads pictures without telling the page the server address |
-| `resources/serenity.lua` | Draws the Skip intro and Next episode buttons inside mpv |
-| `src/preload` | The only door between the page and `src/main` |
-| `src/renderer` | The screens |
-| `src/shared/defaults.ts` | Which libraries start with a home row, and their languages |
-| `src/shared/tracks.ts` | Decides which audio and subtitles play |
-| `src/shared/settings.ts` | Every setting, its default and how saved ones are read back |
-| `build` | The app icon. `icon.svg` is the drawing, and `icon-small.svg` the simpler one for 40 pixels and under |
-| `build/get-mpv.mjs` | Downloads the mpv that goes in the Windows installer. Its version is set here |
-| `build/notices.mjs` | Gathers the licenses of everything that ships inside the app |
-| `.github/smoke.mjs` | Opens a built app to check it was packed right |
-| `.github/attach.sh` | Adds the built apps to a release |
-| `test` | Tests, a stand-in Jellyfin server and a short sample video |
+| `core` | Everything behind the screens. Knows nothing about Qt |
+| `core/src/api.rs` | The only door between the screens and the rest |
+| `core/src/playback.rs` | Keeps mpv and Jellyfin in step |
+| `core/src/media.rs` | Media keys and the desktop's playback controls |
+| `core/src/outbox.rs` | Keeps your place safe while the server is down |
+| `core/src/vault.rs` | Keeps sign-ins in the system's password store, and nowhere else |
+| `core/src/files.rs` | Saves files so a crash or a damaged one can't lose them |
+| `core/src/updates.rs` | Finds, checks and installs new versions |
+| `core/src/tracks.rs` | Decides which audio and subtitles play |
+| `core/src/report.rs` | Playback reports, without titles, addresses or accounts |
+| `core/tests/reliability.rs` | A test for each way version 1.6 could lose or misstate your place |
+| `app/qml` | The screens |
+| `app/cpp` | The small part that has to be C++: the window and the video surface |
+| `licenses.py` | Writes the licenses of the Rust libraries that end up in the app |
+| `launcher` | What the Start menu opens on Windows. Starts the newest version that's installed |
+| `windows` | Gets Qt and mpv, gathers what the app needs, and makes the installer |
+| `app/icon.svg` | The drawing behind the app icon. `icon-small.svg` is the simpler one for 40 pixels and under. `icon.ico` has both, for Windows |
+| `app/shaders` | Rounds and crops artwork. After a change, run `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o app/assets/shaders/art.frag.qsb app/shaders/art.frag` |
+
+## Troubleshooting
+
+Only one copy opens at a time for each folder with settings. To try a build next to the one you use, give it a folder of its own with `SERENITY_DATA`.
+
+On Windows, settings are in `%LOCALAPPDATA%\serenity-rust`, with the cache and `mpv.log` in a `cache` folder inside. To use one of the settings below, run something like this in PowerShell: `$env:SERENITY_MPV_LOG = 1; & "$env:LOCALAPPDATA\Programs\serenity-rust\serenity-rust.exe"`
+
+- `SERENITY_TIMES=1 serenity-rust` prints how long opening takes, in milliseconds.
+- `SERENITY_NO_KEYRING=1 serenity-rust` acts as if there's no password store, so nothing about a sign-in is saved.
+- `SERENITY_MPV_LOG=1 serenity-rust` writes what mpv says to `~/.cache/serenity-rust/mpv.log`. Your sign-in and your server's address are left out, but it can still name what you played, so look before sharing it.
+- Press I while something plays, or open Settings > App > Playback reports afterwards. The Copy button leaves out titles, addresses and accounts, so that report is safe to share.
 
 ## Keep it private
 
-Server addresses, tokens and keys don't belong in this repo. The Jellyfin token never reaches the page, the command line or a web address.
+Server addresses, tokens and keys don't belong in this repo.

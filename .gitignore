@@ -1,7 +1,3 @@
-node_modules/
-out/
-dist/
+/target
 *.log
 .env*
-resources/mpv/
-resources/licenses.txt

@@ -3,9 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -13,68 +11,141 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # Never halfway through putting out a version.
 
 jobs:
+  linux:
+    # Not the newest Ubuntu on purpose: an app built with older Qt runs with newer Qt, but not the other way around.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          sudo apt-get update -q && sudo apt-get install -y -q
+          pkg-config dbus-daemon libdbus-1-dev libmpv-dev qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools
+          qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript xvfb
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Pack it
+        run: |
+          mkdir -p serenity-rust/bin serenity-rust/app/assets
+          cp install.sh LICENSE serenity-rust/
+          python3 licenses.py serenity-rust/LICENSE-rust.txt
+          cp app/assets/icon.png serenity-rust/app/assets/
+          cp app/assets/fonts/OFL.txt serenity-rust/LICENSE-font.txt
+          cp target/release/serenity serenity-rust/bin/
+          tar -czf serenity-rust.tar.gz serenity-rust
+      - name: Install it and check that it starts
+        env:
+          SERENITY_DATA: ${{ runner.temp }}/serenity
+          SERENITY_NO_KEYRING: 1
+          SERENITY_NO_SOUND: 1
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          tar -xzf serenity-rust.tar.gz -C "$RUNNER_TEMP"
+          HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/serenity-rust/install.sh"
+          code=0
+          timeout 10 xvfb-run -a "$RUNNER_TEMP/home/.local/bin/serenity-rust" > start.log 2>&1 || code=$?
+          cat start.log
+          # Still open when time ran out, and no complaints from a screen.
+          [ "$code" = 124 ] && ! grep "qrc:/" start.log
+      - name: Check that a second copy leaves it to the first
+        env:
+          SERENITY_DATA: ${{ runner.temp }}/twice
+          SERENITY_NO_KEYRING: 1
+          SERENITY_NO_SOUND: 1
+          DISPLAY: ":77"
+        run: |
+          Xvfb :77 &
+          sleep 2
+          program="$RUNNER_TEMP/home/.local/bin/serenity-rust"
+          "$program" & first=$!
+          sleep 6
+          timeout 5 "$program" # Closes by itself, and without an error.
+          kill -0 $first
+          # After a crash, the next one opens as usual.
+          kill -9 $first
+          code=0
+          timeout 6 "$program" || code=$?
+          [ "$code" = 124 ]
+      - uses: actions/upload-artifact@v7
+        with:
+          path: serenity-rust.tar.gz
+          archive: false # A zip would drop what makes install.sh runnable.
+          retention-days: 14
+          if-no-files-found: error
+
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write # attaches installers to releases
+    timeout-minutes: 45
+    env:
+      MPV_LIB_DIR: ${{ github.workspace }}\target\mpv
+      MPV_INCLUDE_DIR: ${{ github.workspace }}\target\mpv\include
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      # The tests drive the same mpv that goes in the installer.
-      - run: node build/get-mpv.mjs
-      - run: npm test
-        env:
-          MPV_PATH: ${{ github.workspace }}\resources\mpv\mpv.exe
-      - run: npm run dist:win
-      - run: node .github/smoke.mjs dist/win-unpacked/Serenity.exe
+      - run: .\windows\get-qt.ps1
+      - run: .\windows\get-mpv.ps1
+      # The libraries have to be where the tests can find them.
+      - run: $env:PATH = "$env:MPV_LIB_DIR;$(Split-Path $env:QMAKE);$env:PATH"; cargo test --locked --no-fail-fast
+      - run: cargo build --release --locked
+      - run: .\windows\package.ps1
+      - name: Make the installer, and the package that updates use
+        run: |
+          & "$env:SystemRoot\System32\tar.exe" -czf target\serenity-rust-windows.tar.gz -C target serenity-rust
+          $version = (Select-String '^version = "(.*)"' Cargo.toml).Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" windows\installer.iss
+      - run: .\windows\check.ps1
       - uses: actions/upload-artifact@v7
-        if: github.ref_type != 'tag'
+        if: always()
         with:
-          name: Serenity-Setup
-          path: dist/Serenity-Setup-*.exe
+          name: windows-check
+          path: |
+            target/start.png
+            target/start.log
           retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/serenity-rust-setup.exe
+          archive: false
+          retention-days: 14
           if-no-files-found: error
-      - name: Attach the installer to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/attach.sh dist/latest.yml dist/Serenity-Setup-*.exe dist/Serenity-Setup-*.exe.blockmap
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/serenity-rust-windows.tar.gz
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
 
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  # A merge that raises the version in Cargo.toml puts that version out.
+  release:
+    needs: [linux, windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: sudo apt-get update -q && sudo apt-get install -y -q mpv
-      - run: npm test
-      - run: npm run dist:linux
-      - run: xvfb-run -a node .github/smoke.mjs dist/linux-unpacked/serenity
-      - uses: actions/upload-artifact@v7
-        if: github.ref_type != 'tag'
+          name: serenity-rust.tar.gz
+      - uses: actions/download-artifact@v8
         with:
-          name: Serenity-Linux
-          path: dist/Serenity-*.AppImage
-          retention-days: 1
-          if-no-files-found: error
-      - name: Attach the AppImage to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/attach.sh dist/latest-linux.yml dist/Serenity-*.AppImage
+          name: serenity-rust-setup.exe
+      - uses: actions/download-artifact@v8
+        with:
+          name: serenity-rust-windows.tar.gz
+      - run: |
+          # What an update needs is in there.
+          tar -tzf serenity-rust.tar.gz serenity-rust/install.sh serenity-rust/bin/serenity
+          tar -tzf serenity-rust-windows.tar.gz serenity-rust/serenity-rust.exe serenity-rust/libmpv-2.dll
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is already out."
+            exit 0
+          fi
+          # Something like 2.1.0-alpha.1 only goes to copies that are a pre-release themselves.
+          case $version in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "v$version" serenity-rust.tar.gz serenity-rust-setup.exe serenity-rust-windows.tar.gz "$kind" --target "$GITHUB_SHA" --title "Serenity $version" --generate-notes
